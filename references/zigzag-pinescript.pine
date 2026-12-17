@@ -1,0 +1,153 @@
+//@version=6
+indicator("ZigZag with Fibonacci Levels", overlay = true, max_bars_back = 500, max_lines_count = 300, max_labels_count = 300, max_boxes_count = 500)
+
+// ============================ INPUTS ============================
+prd          = input.int(25, "ZigZag Period", minval = 2, maxval = 50)
+showzigzag   = input.bool(true, "Show Zig Zag")
+showfibo     = input.bool(true, "Show Fibonacci Ratios")
+labelcol     = input.color(#B2B5BE, "Text Color for Fibo Levels")
+fibolinecol  = input.color(#787B86, "Line Color for Fibo Levels")
+upcol        = input.color(#26A69A, "Zigzag Colors", inline = "zzcol")
+dncol        = input.color(#EF5350, "", inline = "zzcol")
+labelloc     = input.string("Right", "Label Location", options = ["Left", "Right"])
+
+// Retrocesos (sin 0.236)
+enable382    = input.bool(true, "Enable Level 0.382")
+enable500    = input.bool(true, "Enable Level 0.500")
+enable618    = input.bool(true, "Enable Level 0.618")
+enable786    = input.bool(true, "Enable Level 0.786")
+
+// Extensiones hasta 3
+enableExt    = input.bool(true, "Show Extensions up to 3")
+maxExtension = input.float(3.0, "Max Extension Level", minval = 1.0, step = 0.5)
+enableExt25  = input.bool(true, "Show .25 Extensions")
+enableExt50  = input.bool(true, "Show .50 Extensions")
+enableExt618 = input.bool(true, "Show .618 Extensions")
+
+// Dibujo a la derecha (longitud visual)
+extRightBars = input.int(20, "Bars to Extend Right", minval = 5)
+
+maxZZLines = input.int(3, "Max ZigZag Lines", minval = 1, maxval = 5)
+
+
+// ============================ VARIABLES ============================
+var float[] fibo_ratios = array.new_float(0)
+var int     shownlevels = 1
+
+if barstate.isfirst
+    array.push(fibo_ratios, 0.000)
+    if enable382
+        array.push(fibo_ratios, 0.382)
+        shownlevels += 1
+    if enable500
+        array.push(fibo_ratios, 0.500)
+        shownlevels += 1
+    if enable618
+        array.push(fibo_ratios, 0.618)
+        shownlevels += 1
+    if enable786
+        array.push(fibo_ratios, 0.786)
+        shownlevels += 1
+
+    if enableExt
+        for x = 1 to int(maxExtension)
+            array.push(fibo_ratios, float(x))
+            if enableExt25
+                array.push(fibo_ratios, x + 0.25)
+            if enableExt50
+                array.push(fibo_ratios, x + 0.50)
+            if enableExt618
+                array.push(fibo_ratios, x + 0.618)
+
+// ============================ ZIGZAG ============================
+float ph = ta.highestbars(high, prd) == 0 ? high : na
+float pl = ta.lowestbars(low, prd) == 0 ? low : na
+var int dir = 0
+dir := not na(ph) and na(pl) ? 1 : not na(pl) and na(ph) ? -1 : dir
+
+var int max_array_size = 10
+var float[] zigzag = array.new_float(0)
+float[] oldzigzag = array.copy(zigzag)
+
+add_to_zigzag(float value, int bindex) =>
+    array.unshift(zigzag, bindex)
+    array.unshift(zigzag, value)
+    if array.size(zigzag) > max_array_size
+        array.pop(zigzag)
+        array.pop(zigzag)
+
+update_zigzag(float value, int bindex) =>
+    float ret = na
+    if array.size(zigzag) == 0
+        add_to_zigzag(value, bindex)
+    else
+        if (dir == 1 and value > array.get(zigzag, 0)) or (dir == -1 and value < array.get(zigzag, 0))
+            array.set(zigzag, 0, value)
+            array.set(zigzag, 1, bindex)
+    ret
+
+bool dirchanged = dir != dir[1]
+if not na(ph) or not na(pl)
+    if dirchanged
+        add_to_zigzag(dir == 1 ? ph : pl, bar_index)
+    else
+        update_zigzag(dir == 1 ? ph : pl, bar_index)
+
+var line[] zzlines = array.new_line(0)
+
+if showzigzag and array.size(zigzag) >= 4 and array.size(oldzigzag) >= 4
+    if array.get(zigzag, 0) != array.get(oldzigzag, 0) or array.get(zigzag, 1) != array.get(oldzigzag, 1)
+        // Si el pivote anterior se actualizó (misma barra), reemplazamos la última línea
+        if array.size(zzlines) > 0 and array.get(zigzag, 2) == array.get(oldzigzag, 2) and array.get(zigzag, 3) == math.round(array.get(oldzigzag, 3))
+            line.delete(array.pop(zzlines))
+
+        line newLine = line.new(x1 = math.round(array.get(zigzag, 1)), y1 = array.get(zigzag, 0),
+                                x2 = math.round(array.get(zigzag, 3)), y2 = array.get(zigzag, 2),
+                                color = dir == 1 ? upcol : dncol, width = 2)
+        array.push(zzlines, newLine)
+
+        // Mantener solo las últimas maxZZLines líneas
+        while array.size(zzlines) > maxZZLines
+            line.delete(array.shift(zzlines))
+
+// ============================ FIBONACCI ============================
+var line[]  fibolines  = array.new_line(0)
+var label[] fibolabels = array.new_label(0)
+
+if showfibo and array.size(zigzag) >= 6 and barstate.islast
+    if array.size(fibolines) > 0
+        for x = 0 to array.size(fibolines) - 1
+            line.delete(array.get(fibolines, x))
+            label.delete(array.get(fibolabels, x))
+
+    // ---- CÁLCULO (fase anterior, igual que antes) ----
+    float price0 = array.get(zigzag, 2)   // Fin fase anterior (ej. 51104.4)
+    float price1 = array.get(zigzag, 4)   // Inicio fase anterior (ej. 40797.1)
+    float diff   = price1 - price0
+
+    // ---- INICIO VISUAL: fase actual (donde empieza la roja/verde actual) ----
+    int barVisualStart = math.round(array.get(zigzag, 3))
+    int barVisualEnd   = bar_index + extRightBars
+
+    for x = 0 to array.size(fibo_ratios) - 1
+        float ratio = array.get(fibo_ratios, x)
+        float level = price0 + diff * ratio
+
+        // Líneas punteadas para 0.618 y 0.786; el resto sólidas
+        bool esPunteada = math.abs(ratio - 0.618) < 0.0001 or math.abs(ratio - 0.786) < 0.0001
+        lineStyle = esPunteada ? line.style_dashed : line.style_solid
+
+        // Línea dibujada SOLO desde el inicio de la fase actual hacia la derecha
+        array.unshift(fibolines,
+             line.new(x1 = barVisualStart, y1 = level,
+                      x2 = barVisualEnd,   y2 = level,
+                      color = fibolinecol,
+                      style = lineStyle,
+                      extend = extend.none))
+
+        int label_x_loc = labelloc == "Left" ? barVisualStart - 1 : barVisualEnd + 2
+        array.unshift(fibolabels,
+             label.new(x = label_x_loc, y = level,
+                       text = str.tostring(ratio, '#.###') + "(" + str.tostring(math.round_to_mintick(level)) + ")",
+                       textcolor = labelcol,
+                       style = label.style_none))
