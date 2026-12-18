@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     # Level label formatting (Pine: math.round_to_mintick)
     price_precision: int = Field(default=2, ge=0, le=8)
 
+    # Multi-asset collection
+    assets_path: str = "config/assets.yaml"
+    db_path: str = "data/trading.db"
+    poll_interval_minutes: int = Field(default=30, ge=1)
+
+    # Strategy — main confluence (4h Fibonacci zone)
+    confluence_timeframe: str = "4h"
+    confluence_lower: float = 0.618
+    confluence_upper: float = 0.786
+
 
 def get_settings() -> Settings:
     """Return a fresh Settings instance (reads env / .env)."""

@@ -49,6 +49,19 @@ class BinanceClient:
             raise BinanceError(f"Unexpected response shape: {data!r}")
         return self._to_frame(data)
 
+    def fetch_ticker_price(self, symbol: str = "BTCUSDT") -> float:
+        """Fetch the latest trade price for a symbol (the live 'current price')."""
+        url = f"{self._base_url}/api/v3/ticker/price"
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.get(url, params={"symbol": symbol})
+        if resp.status_code != 200:
+            raise BinanceError(f"Binance returned {resp.status_code}: {resp.text[:200]}")
+        data = resp.json()
+        price = data.get("price") if isinstance(data, dict) else None
+        if price is None:
+            raise BinanceError(f"No price in ticker response: {data!r}")
+        return float(price)
+
     @staticmethod
     def _to_frame(rows: list) -> pd.DataFrame:
         """Convert raw Binance kline rows into a typed DataFrame."""

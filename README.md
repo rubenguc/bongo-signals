@@ -74,6 +74,57 @@ All settings come from environment variables or a `.env` file (see
 | `ENABLE_EXT_25/50/618` | `true`   | `.25/.50/.618` sub-extensions |
 | `PRICE_PRECISION`   | `2`         | `round_to_mintick` decimals |
 
+## Multi-asset collection (SQLite)
+
+Assets are declared in [`config/assets.yaml`](config/assets.yaml) (BTC + ETH
+seeded). Each asset lists its `source`, `kind`, and `timeframes`. To fetch,
+analyze, and persist everything into SQLite:
+
+```bash
+uv run trading-bot collect
+```
+
+This fetches every asset × timeframe (1h, 4h, 1d by default), computes ZigZag +
+Fibonacci, and stores:
+
+- `klines` — the OHLCV bars (keyed by symbol + interval + open time)
+- `analysis_snapshots` — per-timeframe state: current phase direction,
+  previous-phase start/end, fibo levels, current price, and `price_position`
+  (where price sits within the previous phase, as a ratio comparable to the
+  fibo levels)
+
+The database is `data/trading.db` (SQLite, D1-portable). Limit to one symbol
+with `--asset BTCUSDT`, or point at a different config/db with `--config` /
+`--db`. The poll interval (`POLL_INTERVAL_MINUTES`, default 30) drives the
+upcoming `watch` scheduler.
+
+The confluence signal (fibo + zigzag across timeframes) is the next feature.
+
+## Confluence check (simulated 30m tick)
+
+The first strategy rule: the **main confluence** is the price sitting inside
+the **4h Fibonacci retracement zone** `[0.618, 0.786]` (configurable via
+`CONFLUENCE_LOWER` / `CONFLUENCE_UPPER`).
+
+```bash
+uv run trading-bot check
+```
+
+This simulates one 30m tick — it refreshes every asset × timeframe, fetches the
+live price, and evaluates the 4h confluence:
+
+```
+collected BTCUSDT 1h: 500 bars, phase=UP   pos=0.367
+...
+BTCUSDT 4h: pos=0.614 prev=DOWN zone=[0.618-0.786] -> not in zone
+ETHUSDT 4h: pos=0.720 prev=DOWN zone=[0.618-0.786] -> IN ZONE
+confluence: 1/2 assets in 4h zone
+```
+
+Options: `--asset BTCUSDT` to limit symbols, `--lower`/`--upper` to override the
+zone, `--db`/`--config` to point elsewhere. Direction, other timeframes, and RSI
+come in later steps.
+
 ## Validating against TradingView
 
 1. Open TradingView, load **BTCUSDT** on the **1h** chart (or the same
@@ -111,15 +162,19 @@ uv run ruff format .   # format
 ```
 src/trading_bot/
 ├── config.py          # settings (env / .env), mirrors Pine inputs
-├── exchange/binance.py  # Binance klines client (httpx)
+├── assets.py          # asset config model + YAML loader
+├── storage.py         # SQLite persistence (assets/klines/snapshots)
+├── exchange/          # market-data clients (binance; factory for more)
 ├── indicators/
 │   ├── zigzag.py      # ZigZag pivot detection (Pine port)
 │   ├── fibo.py        # Fibonacci ratios + levels
 │   └── rsi.py         # (future) RSI
-├── engine.py          # analysis pipeline + JSON serialization
+├── engine.py          # analysis pipeline + snapshot builder
 ├── report.py          # phase + fibo logging
 ├── io.py              # CSV load/save (ours + TradingView)
-├── cli.py             # `trading-bot fetch|analyze`
+├── cli.py             # `trading-bot fetch|analyze|collect`
 ├── notifiers/         # (future) Telegram
 └── signals/           # (future) strategy
+
+config/assets.yaml     # tracked assets (BTC, ETH)
 ```

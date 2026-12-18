@@ -1,4 +1,4 @@
-"""Command-line interface: `trading-bot fetch` and `trading-bot analyze`."""
+"""Command-line interface: `trading-bot fetch|analyze|collect|check`."""
 
 from __future__ import annotations
 
@@ -10,12 +10,17 @@ from pathlib import Path
 
 import pandas as pd
 
+from .assets import load_assets
+from .collector import collect_asset
 from .config import get_settings
 from .engine import analyze, result_to_dict
+from .exchange import get_client
 from .exchange.binance import BinanceClient, BinanceError
 from .io import load_klines_csv, save_klines_csv
 from .logsetup import setup_logging
 from .report import log_analysis, log_fibo
+from .signals.strategy import Confluence, evaluate_confluence
+from .storage import Database
 
 logger = logging.getLogger("trading_bot.cli")
 
@@ -47,19 +52,35 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("--json", action="store_true", help="machine-readable JSON output")
     analyze.add_argument("--out", type=Path, default=None, help="save fetched klines to this CSV")
+
+    collect = sub.add_parser("collect", help="fetch + analyze + store every asset x timeframe")
+    collect.add_argument("--config", type=Path, default=None, help="assets config YAML path")
+    collect.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    collect.add_argument(
+        "--asset", action="append", default=None, help="limit to a symbol (repeatable)"
+    )
+
+    check = sub.add_parser("check", help="simulate a 30m tick: refresh + evaluate confluence")
+    check.add_argument("--config", type=Path, default=None, help="assets config YAML path")
+    check.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    check.add_argument(
+        "--asset", action="append", default=None, help="limit to a symbol (repeatable)"
+    )
+    check.add_argument("--lower", type=float, default=None, help="lower fibo ratio (default 0.618)")
+    check.add_argument("--upper", type=float, default=None, help="upper fibo ratio (default 0.786)")
     return parser
 
 
 def _apply_overrides(settings, args: argparse.Namespace):
-    if args.symbol is not None:
+    if getattr(args, "symbol", None) is not None:
         settings.symbol = args.symbol
-    if args.interval is not None:
+    if getattr(args, "interval", None) is not None:
         settings.interval = args.interval
-    if args.limit is not None:
+    if getattr(args, "limit", None) is not None:
         settings.limit = args.limit
-    if args.period is not None:
+    if getattr(args, "period", None) is not None:
         settings.zigzag_period = args.period
-    if args.precision is not None:
+    if getattr(args, "precision", None) is not None:
         settings.price_precision = args.precision
     return settings
 
@@ -68,6 +89,13 @@ def _fetch(settings) -> pd.DataFrame:
     client = BinanceClient(base_url=settings.binance_base_url)
     logger.info("Fetching %s %s (%d klines)...", settings.symbol, settings.interval, settings.limit)
     return client.fetch_klines(settings.symbol, settings.interval, settings.limit)
+
+
+def _filter_assets(assets: list, wanted: list[str] | None) -> list:
+    if not wanted:
+        return assets
+    wanted_set = set(wanted)
+    return [a for a in assets if a.symbol in wanted_set]
 
 
 def cmd_fetch(settings, args: argparse.Namespace) -> int:
@@ -89,7 +117,6 @@ def cmd_analyze(settings, args: argparse.Namespace) -> int:
     if args.csv is not None:
         df = load_klines_csv(args.csv)
         logger.info("Loaded %d klines from %s", len(df), args.csv)
-        settings.symbol = settings.symbol  # keep configured symbol for labels
     else:
         try:
             df = _fetch(settings)
@@ -113,6 +140,90 @@ def cmd_analyze(settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_collect(settings, args: argparse.Namespace) -> int:
+    try:
+        assets = load_assets(args.config or settings.assets_path)
+    except (FileNotFoundError, ValueError) as exc:
+        logger.error("assets config error: %s", exc)
+        return 1
+    assets = _filter_assets(assets, args.asset)
+    if not assets:
+        logger.error("no enabled assets to collect")
+        return 1
+
+    db = Database(args.db or settings.db_path)
+    try:
+        db.init_schema()
+        db.upsert_assets(assets)
+        clients: dict[str, object] = {}
+        for asset in assets:
+            client = _get_or_create_client(clients, asset.source, settings)
+            collect_asset(asset, settings, db, client)
+    finally:
+        db.close()
+    return 0
+
+
+def cmd_check(settings, args: argparse.Namespace) -> int:
+    try:
+        assets = load_assets(args.config or settings.assets_path)
+    except (FileNotFoundError, ValueError) as exc:
+        logger.error("assets config error: %s", exc)
+        return 1
+    assets = _filter_assets(assets, args.asset)
+    if not assets:
+        logger.error("no enabled assets to check")
+        return 1
+
+    lower = args.lower if args.lower is not None else settings.confluence_lower
+    upper = args.upper if args.upper is not None else settings.confluence_upper
+    tf = settings.confluence_timeframe
+
+    db = Database(args.db or settings.db_path)
+    try:
+        db.init_schema()
+        db.upsert_assets(assets)
+        clients: dict[str, object] = {}
+        results: list[Confluence] = []
+        for asset in assets:
+            client = _get_or_create_client(clients, asset.source, settings)
+            snapshots = collect_asset(asset, settings, db, client, quiet=True)
+            snap = snapshots.get(tf)
+            if snap is None:
+                logger.warning("%s has no %s timeframe; skipping confluence", asset.symbol, tf)
+                continue
+            try:
+                live = client.fetch_ticker_price(asset.symbol)
+            except BinanceError as exc:
+                logger.error("ticker failed %s: %s", asset.symbol, exc)
+                continue
+            confluence = evaluate_confluence(snap, live, lower=lower, upper=upper)
+            results.append(confluence)
+            logger.info(_render_confluence(confluence, tf))
+
+        in_zone = [r for r in results if r.in_zone]
+        logger.info("confluence: %d/%d assets in %s zone", len(in_zone), len(results), tf)
+    finally:
+        db.close()
+    return 0
+
+
+def _get_or_create_client(clients: dict[str, object], source: str, settings):
+    client = clients.get(source)
+    if client is None:
+        client = get_client(source, settings)
+        clients[source] = client
+    return client
+
+
+def _render_confluence(c: Confluence, tf: str) -> str:
+    pos = f"{c.position:.3f}" if c.position is not None else "?"
+    direction = {1: "UP", -1: "DOWN"}.get(c.prev_phase_direction, "?")
+    verdict = "IN ZONE" if c.in_zone else "not in zone"
+    zone = f"{c.lower_ratio:.3f}-{c.upper_ratio:.3f}"
+    return f"{c.symbol} {tf}: pos={pos} prev={direction} zone=[{zone}] -> {verdict}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -125,6 +236,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_fetch(settings, args)
     if args.command == "analyze":
         return cmd_analyze(settings, args)
+    if args.command == "collect":
+        return cmd_collect(settings, args)
+    if args.command == "check":
+        return cmd_check(settings, args)
     parser.error(f"unknown command: {args.command}")
     return 2
 
