@@ -6,6 +6,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -19,7 +20,7 @@ from .exchange.binance import BinanceClient, BinanceError
 from .io import load_klines_csv, save_klines_csv
 from .logsetup import setup_logging
 from .report import log_analysis, log_fibo
-from .signals.strategy import Confluence, evaluate_confluence
+from .signals.strategy import Signal, evaluate_strategy
 from .storage import Database
 
 logger = logging.getLogger("trading_bot.cli")
@@ -60,14 +61,25 @@ def _build_parser() -> argparse.ArgumentParser:
         "--asset", action="append", default=None, help="limit to a symbol (repeatable)"
     )
 
-    check = sub.add_parser("check", help="simulate a 30m tick: refresh + evaluate confluence")
+    check = sub.add_parser("check", help="simulate a 30m tick: refresh + evaluate strategy")
     check.add_argument("--config", type=Path, default=None, help="assets config YAML path")
     check.add_argument("--db", type=Path, default=None, help="SQLite DB path")
     check.add_argument(
         "--asset", action="append", default=None, help="limit to a symbol (repeatable)"
     )
-    check.add_argument("--lower", type=float, default=None, help="lower fibo ratio (default 0.618)")
-    check.add_argument("--upper", type=float, default=None, help="upper fibo ratio (default 0.786)")
+
+    watch = sub.add_parser("watch", help="run check every N minutes (default 10)")
+    watch.add_argument("--config", type=Path, default=None, help="assets config YAML path")
+    watch.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    watch.add_argument(
+        "--asset", action="append", default=None, help="limit to a symbol (repeatable)"
+    )
+    watch.add_argument(
+        "--interval-minutes",
+        type=int,
+        default=None,
+        help="minutes between checks (default POLL_INTERVAL_MINUTES=10)",
+    )
     return parser
 
 
@@ -164,49 +176,68 @@ def cmd_collect(settings, args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check(settings, args: argparse.Namespace) -> int:
+def _run_check(settings, args: argparse.Namespace) -> list[Signal] | None:
+    """Run one check tick: refresh data and evaluate the strategy.
+
+    Returns the list of Signals, or None when the config/assets are invalid.
+    """
     try:
         assets = load_assets(args.config or settings.assets_path)
     except (FileNotFoundError, ValueError) as exc:
         logger.error("assets config error: %s", exc)
-        return 1
+        return None
     assets = _filter_assets(assets, args.asset)
     if not assets:
         logger.error("no enabled assets to check")
-        return 1
-
-    lower = args.lower if args.lower is not None else settings.confluence_lower
-    upper = args.upper if args.upper is not None else settings.confluence_upper
-    tf = settings.confluence_timeframe
+        return None
 
     db = Database(args.db or settings.db_path)
     try:
         db.init_schema()
         db.upsert_assets(assets)
         clients: dict[str, object] = {}
-        results: list[Confluence] = []
+        results: list[Signal] = []
         for asset in assets:
             client = _get_or_create_client(clients, asset.source, settings)
             snapshots = collect_asset(asset, settings, db, client, quiet=True)
-            snap = snapshots.get(tf)
-            if snap is None:
-                logger.warning("%s has no %s timeframe; skipping confluence", asset.symbol, tf)
-                continue
-            try:
-                live = client.fetch_ticker_price(asset.symbol)
-            except BinanceError as exc:
-                logger.error("ticker failed %s: %s", asset.symbol, exc)
-                continue
-            confluence = evaluate_confluence(snap, live, lower=lower, upper=upper)
-            results.append(confluence)
-            logger.info(_render_confluence(confluence, tf))
-            logger.info(_render_rsi_line(asset.symbol, snapshots, settings))
+            signal = evaluate_strategy(snapshots, settings)
+            results.append(signal)
+            if signal.triggered:
+                logger.info(
+                    "[SIGNAL] %s %s | score=%d", signal.symbol, signal.direction, signal.score
+                )
+                for c in signal.confluences:
+                    logger.info("    - %s", c)
+            else:
+                logger.info(_render_no_signal(signal))
 
-        in_zone = [r for r in results if r.in_zone]
-        logger.info("confluence: %d/%d assets in %s zone", len(in_zone), len(results), tf)
+        triggered = [s for s in results if s.triggered]
+        logger.info("signals: %d/%d assets", len(triggered), len(results))
     finally:
         db.close()
-    return 0
+    return results
+
+
+def cmd_check(settings, args: argparse.Namespace) -> int:
+    return 0 if _run_check(settings, args) is not None else 1
+
+
+def cmd_watch(settings, args: argparse.Namespace) -> int:
+    interval = (
+        args.interval_minutes
+        if args.interval_minutes is not None
+        else settings.poll_interval_minutes
+    )
+    logger.info("watch started: checking every %d min (Ctrl-C to stop)", interval)
+    try:
+        while True:
+            logger.info("--- tick %s ---", time.strftime("%Y-%m-%d %H:%M:%S"))
+            _run_check(settings, args)
+            logger.info("next check in %d min", interval)
+            time.sleep(interval * 60)
+    except KeyboardInterrupt:
+        logger.info("watch stopped")
+        return 0
 
 
 def _get_or_create_client(clients: dict[str, object], source: str, settings):
@@ -217,31 +248,12 @@ def _get_or_create_client(clients: dict[str, object], source: str, settings):
     return client
 
 
-def _render_confluence(c: Confluence, tf: str) -> str:
-    pos = f"{c.position:.3f}" if c.position is not None else "?"
-    direction = {1: "UP", -1: "DOWN"}.get(c.prev_phase_direction, "?")
-    verdict = "IN ZONE" if c.in_zone else "not in zone"
-    zone = f"{c.lower_ratio:.3f}-{c.upper_ratio:.3f}"
-    return f"{c.symbol} {tf}: pos={pos} prev={direction} zone=[{zone}] -> {verdict}"
-
-
-def _render_rsi_line(symbol: str, snapshots: dict, settings) -> str:
-    parts = []
-    for tf_, snap in snapshots.items():
-        if snap.rsi is None:
-            parts.append(f"{tf_}=?")
-            continue
-        value = snap.rsi
-        if value >= settings.rsi_overbought:
-            flag = "(OB)"
-        elif value <= settings.rsi_oversold:
-            flag = "(OS)"
-        else:
-            flag = ""
-        parts.append(f"{tf_}={value:.1f}{flag}")
-    divs = [(tf_, s.rsi_divergence) for tf_, s in snapshots.items() if s.rsi_divergence]
-    div_txt = ",".join(f"{tf_}:{d}" for tf_, d in divs) or "none"
-    return f"{symbol} RSI {' '.join(parts)} | div={div_txt}"
+def _render_no_signal(sig: Signal) -> str:
+    pos = f"{sig.pos_4h:.3f}" if sig.pos_4h is not None else "?"
+    rsi = f"{sig.rsi_4h:.1f}" if sig.rsi_4h is not None else "?"
+    direction = sig.direction or "?"
+    ext = " (extended)" if sig.extension else ""
+    return f"{sig.symbol}: no signal (4h prev={direction} pos={pos} rsi={rsi}{ext})"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -260,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_collect(settings, args)
     if args.command == "check":
         return cmd_check(settings, args)
+    if args.command == "watch":
+        return cmd_watch(settings, args)
     parser.error(f"unknown command: {args.command}")
     return 2
 

@@ -12,7 +12,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-AssetKind = Literal["crypto", "stock", "commodity", "forex"]
+AssetKind = Literal["crypto", "stock", "commodity", "forex", "index", "etf"]
 
 DEFAULT_TIMEFRAMES = ["1h", "4h", "1d"]
 

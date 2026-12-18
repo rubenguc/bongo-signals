@@ -76,9 +76,10 @@ All settings come from environment variables or a `.env` file (see
 
 ## Multi-asset collection (SQLite)
 
-Assets are declared in [`config/assets.yaml`](config/assets.yaml) (BTC + ETH
-seeded). Each asset lists its `source`, `kind`, and `timeframes`. To fetch,
-analyze, and persist everything into SQLite:
+Assets are declared in [`config/assets.yaml`](config/assets.yaml) (BTC, ETH,
+DOGE + QQQUSDT/SPYUSDT equity perps seeded). Each asset lists its `source`
+(`binance` spot or `binance_futures` USDⓈ-M), `kind`, and `timeframes`. To
+fetch, analyze, and persist everything into SQLite:
 
 ```bash
 uv run trading-bot collect
@@ -98,38 +99,47 @@ with `--asset BTCUSDT`, or point at a different config/db with `--config` /
 `--db`. The poll interval (`POLL_INTERVAL_MINUTES`, default 30) drives the
 upcoming `watch` scheduler.
 
-The confluence signal (fibo + zigzag across timeframes) is the next feature.
+## Strategy check (simulated 30m tick)
 
-## Confluence check (simulated 30m tick)
+`uv run trading-bot check` refreshes every asset × timeframe and evaluates the
+strategy:
 
-The first strategy rule: the **main confluence** is the price sitting inside
-the **4h Fibonacci retracement zone** `[0.618, 0.786]` (configurable via
-`CONFLUENCE_LOWER` / `CONFLUENCE_UPPER`).
+- **Trigger (4H)** — direction from the previous completed phase:
+  - SHORT (previous phase DOWN): price past the 0.5 fibo and RSI(4H) ≥ 65.
+  - LONG (previous phase UP): price no further than 0.5 fibo and RSI(4H) ≤ 35.
+  - Extension: if the 4H position passes the 100% level, only the bands
+    [1.50–1.618] and [2.50–2.618] count.
+- **Confluences (+1 each)** — 1H/1D RSI ≥ 70 or ≤ 30, and 1H/1D price past 0.5.
+
+A signal fires when the trigger holds with at least one confluence:
+
+```
+[SIGNAL] BTCUSDT SHORT | score=2
+    - 1h RSI 72.3 (OB)
+    - 1d fibo 0.62 (past 0.5)
+ETHUSDT: no signal (4h prev=LONG pos=0.42 rsi=48.0)
+signals: 1/2 assets
+```
+
+Thresholds are configurable via env: `TRIGGER_RSI_SHORT` (65),
+`TRIGGER_RSI_LONG` (35), `RSI_OVERBOUGHT` (70), `RSI_OVERSOLD` (30), `RSI_LENGTH`.
+Limit symbols with `--asset`, or point elsewhere with `--db`/`--config`.
+
+### Run the check on a schedule (watch)
 
 ```bash
-uv run trading-bot check
+uv run trading-bot watch
 ```
 
-This simulates one 30m tick — it refreshes every asset × timeframe, fetches the
-live price, and evaluates the 4h confluence:
+Runs `check` every **10 minutes** by default (`POLL_INTERVAL_MINUTES`), printing a
+tick header before each run. Override the interval for a run:
 
-```
-collected BTCUSDT 1h: 500 bars, phase=UP   pos=0.367
-...
-BTCUSDT 4h: pos=0.614 prev=DOWN zone=[0.618-0.786] -> not in zone
-BTCUSDT RSI 1h=58.2 4h=62.1 1d=71.4(OB) | div=none
-ETHUSDT 4h: pos=0.720 prev=DOWN zone=[0.618-0.786] -> IN ZONE
-ETHUSDT RSI 1h=45.3 4h=48.9 1d=54.2 | div=bear
-confluence: 1/2 assets in 4h zone
+```bash
+uv run trading-bot watch --interval-minutes 5
 ```
 
-RSI is Wilder's (length 14, configurable via `RSI_LENGTH`), computed per
-timeframe, with overbought/oversold flags (`>= RSI_OVERBOUGHT` = `(OB)`,
-`<= RSI_OVERSOLD` = `(OS)`) and regular bull/bear **divergence** (`div=`).
-
-Options: `--asset BTCUSDT` to limit symbols, `--lower`/`--upper` to override the
-zone, `--db`/`--config` to point elsewhere. Direction, other timeframes, and RSI
-come in later steps.
+Stop with `Ctrl-C`. `watch` accepts the same `--asset`, `--db`, and `--config`
+options as `check`.
 
 ## Validating against TradingView
 

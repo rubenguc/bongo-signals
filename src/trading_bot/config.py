@@ -22,6 +22,7 @@ class Settings(BaseSettings):
 
     # Binance client
     binance_base_url: str = "https://api.binance.com"
+    binance_futures_base_url: str = "https://fapi.binance.com"
     request_timeout: float = 30.0
 
     # ZigZag (Pine: prd)
@@ -45,18 +46,20 @@ class Settings(BaseSettings):
     # Multi-asset collection
     assets_path: str = "config/assets.yaml"
     db_path: str = "data/trading.db"
-    poll_interval_minutes: int = Field(default=30, ge=1)
+    poll_interval_minutes: int = Field(default=10, ge=1)
 
-    # Strategy — main confluence (4h Fibonacci zone)
+    # Strategy — trigger timeframe
     confluence_timeframe: str = "4h"
-    confluence_lower: float = 0.618
-    confluence_upper: float = 0.786
 
     # RSI
     rsi_length: int = Field(default=14, ge=1)
     rsi_overbought: float = 70.0
     rsi_oversold: float = 30.0
     divergence_enabled: bool = True
+
+    # Strategy trigger (4H)
+    trigger_rsi_short: float = 65.0
+    trigger_rsi_long: float = 35.0
 
 
 def get_settings() -> Settings:

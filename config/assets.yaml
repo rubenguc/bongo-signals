@@ -22,3 +22,25 @@ assets:
     source: binance
     timeframes: [1h, 4h, 1d]
     price_precision: 2
+
+  - symbol: DOGEUSDT
+    name: Dogecoin
+    kind: crypto
+    source: binance
+    timeframes: [1h, 4h, 1d]
+    price_precision: 5
+
+  # Nasdaq 100 / S&P 500 via Binance USDⓈ-M equity perpetuals (fapi).
+  - symbol: QQQUSDT
+    name: Nasdaq 100 (QQQ)
+    kind: etf
+    source: binance_futures
+    timeframes: [1h, 4h, 1d]
+    price_precision: 2
+
+  - symbol: SPYUSDT
+    name: S&P 500 (SPY)
+    kind: etf
+    source: binance_futures
+    timeframes: [1h, 4h, 1d]
+    price_precision: 2

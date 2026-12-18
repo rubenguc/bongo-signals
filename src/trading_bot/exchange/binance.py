@@ -31,14 +31,21 @@ class BinanceError(RuntimeError):
 
 
 class BinanceClient:
-    def __init__(self, base_url: str = "https://api.binance.com") -> None:
+    def __init__(
+        self,
+        base_url: str = "https://api.binance.com",
+        klines_path: str = "/api/v3/klines",
+        ticker_path: str = "/api/v3/ticker/price",
+    ) -> None:
         self._base_url = base_url.rstrip("/")
+        self._klines_path = klines_path
+        self._ticker_path = ticker_path
 
     def fetch_klines(
         self, symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 500
     ) -> pd.DataFrame:
         """Fetch the latest `limit` klines and return a normalized DataFrame."""
-        url = f"{self._base_url}/api/v3/klines"
+        url = f"{self._base_url}{self._klines_path}"
         params = {"symbol": symbol, "interval": interval, "limit": limit}
         with httpx.Client(timeout=30.0) as client:
             resp = client.get(url, params=params)
@@ -51,7 +58,7 @@ class BinanceClient:
 
     def fetch_ticker_price(self, symbol: str = "BTCUSDT") -> float:
         """Fetch the latest trade price for a symbol (the live 'current price')."""
-        url = f"{self._base_url}/api/v3/ticker/price"
+        url = f"{self._base_url}{self._ticker_path}"
         with httpx.Client(timeout=30.0) as client:
             resp = client.get(url, params={"symbol": symbol})
         if resp.status_code != 200:
@@ -72,3 +79,14 @@ class BinanceClient:
         df["close_time"] = pd.to_datetime(df["close_time"], unit="ms", utc=True)
         df["timestamp"] = df["open_time"]
         return df
+
+
+class BinanceFuturesClient(BinanceClient):
+    """Binance USDⓈ-M futures public market data (includes equity perps like QQQUSDT)."""
+
+    def __init__(self, base_url: str = "https://fapi.binance.com") -> None:
+        super().__init__(
+            base_url=base_url,
+            klines_path="/fapi/v1/klines",
+            ticker_path="/fapi/v1/ticker/price",
+        )

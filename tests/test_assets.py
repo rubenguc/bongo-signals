@@ -56,6 +56,9 @@ def test_duplicate_symbols_rejected(tmp_path):
 def test_shipped_assets_config_is_valid():
     assets = load_assets(SHIPPED_CONFIG)
     symbols = {a.symbol for a in assets}
-    assert {"BTCUSDT", "ETHUSDT"} <= symbols
+    assert {"BTCUSDT", "ETHUSDT", "DOGEUSDT", "QQQUSDT", "SPYUSDT"} <= symbols
     for a in assets:
         assert a.timeframes == ["1h", "4h", "1d"]
+    qqq = next(a for a in assets if a.symbol == "QQQUSDT")
+    assert qqq.source == "binance_futures"
+    assert qqq.kind == "etf"

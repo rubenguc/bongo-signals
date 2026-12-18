@@ -38,3 +38,29 @@ def test_to_frame_shapes_and_types():
     assert df.loc[0, "open_time"] == pd.Timestamp("2023-11-14 22:13:20+00:00")
     assert df.loc[0, "timestamp"] == df.loc[0, "open_time"]
     assert str(df.loc[0, "open_time"].tzinfo) == "UTC"
+
+
+def test_futures_client_uses_fapi_paths():
+    from trading_bot.config import Settings
+    from trading_bot.exchange import get_client
+    from trading_bot.exchange.binance import BinanceFuturesClient
+
+    client = get_client("binance_futures", Settings())
+    assert isinstance(client, BinanceFuturesClient)
+    assert client._base_url == "https://fapi.binance.com"
+    assert client._klines_path == "/fapi/v1/klines"
+    assert client._ticker_path == "/fapi/v1/ticker/price"
+
+    spot = get_client("binance", Settings())
+    assert spot._base_url == "https://api.binance.com"
+    assert spot._klines_path == "/api/v3/klines"
+
+
+def test_unknown_source_raises():
+    import pytest
+
+    from trading_bot.config import Settings
+    from trading_bot.exchange import get_client
+
+    with pytest.raises(ValueError):
+        get_client("nope", Settings())
