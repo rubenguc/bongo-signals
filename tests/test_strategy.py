@@ -1,13 +1,14 @@
-"""Tests for the 4h Fibonacci confluence strategy rule."""
+"""Tests for the refined confluence strategy (4H trigger + 1H/1D confluence)."""
 
+from trading_bot.config import Settings
 from trading_bot.engine import Snapshot
-from trading_bot.signals.strategy import evaluate_confluence
+from trading_bot.signals.strategy import evaluate_strategy
 
 
-def _snapshot(start: float, end: float, symbol: str = "BTCUSDT", interval: str = "4h"):
+def _snap(symbol, tf, start, end, pos, rsi):
     return Snapshot(
         symbol=symbol,
-        interval=interval,
+        interval=tf,
         captured_at=1,
         phase_direction=None,
         prev_phase_start_price=start,
@@ -15,60 +16,106 @@ def _snapshot(start: float, end: float, symbol: str = "BTCUSDT", interval: str =
         prev_phase_end_price=end,
         prev_phase_end_time=None,
         current_price=None,
-        price_position=None,
+        price_position=pos,
         fibo_levels=[],
         pivots=[],
+        rsi=rsi,
+        rsi_divergence=None,
     )
 
 
-def test_down_phase_upper_bound_inclusive():
-    # previous DOWN phase: start=100 (high), end=80 (low), diff=20
-    c = evaluate_confluence(_snapshot(100.0, 80.0), current_price=95.72)
-    assert c.in_zone is True
-    assert round(c.position, 3) == 0.786
-    assert c.prev_phase_direction == -1
+def test_short_signal_with_confluence():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),  # prev DOWN
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.direction == "SHORT"
+    assert sig.triggered is True
+    assert sig.score == 1  # only 1h RSI OB
 
 
-def test_down_phase_lower_bound_inclusive():
-    c = evaluate_confluence(_snapshot(100.0, 80.0), current_price=92.36)
-    assert c.in_zone is True
-    assert round(c.position, 3) == 0.618
+def test_long_signal_with_confluences():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=80.0, end=100.0, pos=0.3, rsi=30.0),  # prev UP
+        "1h": _snap("BTCUSDT", "1h", start=80.0, end=100.0, pos=0.2, rsi=28.0),
+        "1d": _snap("BTCUSDT", "1d", start=80.0, end=100.0, pos=0.8, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.direction == "LONG"
+    assert sig.triggered is True
+    assert sig.score == 2  # 1h RSI OS + 1d fibo past 0.5
 
 
-def test_down_phase_below_zone():
-    c = evaluate_confluence(_snapshot(100.0, 80.0), current_price=90.0)  # pos 0.5
-    assert c.in_zone is False
+def test_no_trigger_when_rsi_not_extreme():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=50.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.6, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.6, rsi=72.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.triggered is False
 
 
-def test_down_phase_above_zone():
-    c = evaluate_confluence(_snapshot(100.0, 80.0), current_price=100.0)  # pos 1.0
-    assert c.in_zone is False
+def test_long_trigger_requires_position_below_half():
+    # prev UP, but position 0.8 (> 0.5) -> no trigger even with oversold RSI
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=80.0, end=100.0, pos=0.8, rsi=30.0),
+        "1h": _snap("BTCUSDT", "1h", start=80.0, end=100.0, pos=0.8, rsi=28.0),
+        "1d": _snap("BTCUSDT", "1d", start=80.0, end=100.0, pos=0.8, rsi=28.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.direction == "LONG"
+    assert sig.triggered is False
 
 
-def test_up_phase_position_and_direction():
-    # previous UP phase: start=80 (low), end=100 (high), diff=-20
-    c = evaluate_confluence(_snapshot(80.0, 100.0), current_price=87.64)
-    assert round(c.position, 3) == 0.618
-    assert c.prev_phase_direction == 1
-    assert c.in_zone is True
+def test_extension_band_trigger():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=1.55, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.extension is True
+    assert sig.triggered is True  # 1h RSI OB
 
 
-def test_missing_prev_phase():
-    snap = Snapshot(
-        symbol="BTCUSDT",
-        interval="4h",
-        captured_at=1,
-        phase_direction=None,
-        prev_phase_start_price=None,
-        prev_phase_start_time=None,
-        prev_phase_end_price=None,
-        prev_phase_end_time=None,
-        current_price=None,
-        price_position=None,
-        fibo_levels=[],
-        pivots=[],
-    )
-    c = evaluate_confluence(snap, current_price=100.0)
-    assert c.in_zone is False
-    assert c.position is None
-    assert c.prev_phase_direction is None
+def test_extension_out_of_band_no_trigger():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=1.30, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.extension is True
+    assert sig.triggered is False
+
+
+def test_flat_phase_no_direction():
+    snaps = {"4h": _snap("BTCUSDT", "4h", start=100.0, end=100.0, pos=0.5, rsi=70.0)}
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.direction is None
+    assert sig.triggered is False
+
+
+def test_trigger_without_confluence_not_signalled():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.triggered is False
+    assert sig.score == 0
+
+
+def test_all_confluences_counted():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.6, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.6, rsi=28.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig.triggered is True
+    assert sig.score == 4

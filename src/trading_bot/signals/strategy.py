@@ -1,77 +1,139 @@
-"""Signal strategy — part 1: the 4h Fibonacci confluence.
+"""Refined confluence strategy: 4H trigger + 1H/1D confluence scoring.
 
-The main confluence is: the current price lies within the 4h Fibonacci
-retracement zone ``[lower, upper]`` (default 0.618..0.786) of the previous
-completed phase.
+Rules (thresholds configurable via Settings):
 
-Direction and other timeframes are intentionally NOT part of this first rule.
+Trigger (4H, direction from the previous completed phase):
+  - SHORT (previous phase DOWN): price retraced past the 0.5 fibo
+    (position >= 0.5) and RSI(4H) >= trigger_rsi_short (65).
+  - LONG (previous phase UP): price retraced no further than 0.5
+    (position <= 0.5) and RSI(4H) <= trigger_rsi_long (35).
+  - Extension: when the 4H position exceeds the 100% level (> 1.0), the fibo
+    condition is replaced by the extension bands [1.50, 1.618] / [2.50, 2.618].
+
+Confluences (+1 each):
+  - 1H RSI >= overbought (70) or <= oversold (30).
+  - 1H position past the 0.5 fibo.
+  - 1D RSI >= overbought (70) or <= oversold (30).
+  - 1D position past the 0.5 fibo.
+
+A signal fires when the trigger holds AND at least one confluence is present.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..engine import Snapshot
 
-DEFAULT_LOWER = 0.618
-DEFAULT_UPPER = 0.786
+EXTENSION_BANDS: tuple[tuple[float, float], ...] = ((1.50, 1.618), (2.50, 2.618))
+FIBO_MID = 0.5
+CONFLUENCE_TIMEFRAMES = ("1h", "1d")
 
 
 @dataclass
-class Confluence:
+class Signal:
     symbol: str
-    in_zone: bool
-    position: float | None  # ratio of current price within the previous phase
-    lower_ratio: float
-    upper_ratio: float
-    lower_price: float | None  # price of the lower bound
-    upper_price: float | None  # price of the upper bound
-    current_price: float | None
-    prev_phase_direction: int | None  # +1 UP / -1 DOWN (context only)
+    direction: str | None  # "LONG" | "SHORT" | None
+    triggered: bool
+    score: int
+    confluences: list[str] = field(default_factory=list)
+    pos_4h: float | None = None
+    rsi_4h: float | None = None
+    extension: bool = False
 
 
-def evaluate_confluence(
-    snapshot: Snapshot,
-    current_price: float,
-    lower: float = DEFAULT_LOWER,
-    upper: float = DEFAULT_UPPER,
-) -> Confluence:
-    """Evaluate the main confluence for a single timeframe snapshot.
+def evaluate_strategy(snapshots: dict[str, Snapshot], settings) -> Signal:
+    """Evaluate the refined strategy for one asset's snapshots (keyed by interval)."""
+    snap4h = snapshots.get(settings.confluence_timeframe)
+    symbol = snap4h.symbol if snap4h is not None else _first_symbol(snapshots)
 
-    ``position`` is ``(current_price - prev_phase_end) / (prev_phase_start -
-    prev_phase_end)``: 0 = at the pivot where the current phase began, 1 = full
-    extension back to the opposite pivot. ``in_zone`` is true when the position
-    is within ``[lower, upper]`` (inclusive).
-    """
-    prev_start = snapshot.prev_phase_start_price
-    prev_end = snapshot.prev_phase_end_price
+    pos4h = snap4h.price_position if snap4h is not None else None
+    rsi4h = snap4h.rsi if snap4h is not None else None
+    direction = _direction(snap4h) if snap4h is not None else None
+    extension = pos4h is not None and pos4h > 1.0
 
-    position: float | None = None
-    lower_price: float | None = None
-    upper_price: float | None = None
-    prev_direction: int | None = None
+    if (
+        snap4h is None
+        or direction is None
+        or not _trigger(direction, pos4h, rsi4h, extension, settings)
+    ):
+        return Signal(
+            symbol=symbol,
+            direction=direction,
+            triggered=False,
+            score=0,
+            pos_4h=pos4h,
+            rsi_4h=rsi4h,
+            extension=extension,
+        )
 
-    if prev_start is not None and prev_end is not None:
-        diff = prev_start - prev_end
-        if diff != 0:
-            position = (current_price - prev_end) / diff
-            lower_price = prev_end + diff * lower
-            upper_price = prev_end + diff * upper
-        if prev_end > prev_start:
-            prev_direction = 1  # previous phase was UP
-        elif prev_end < prev_start:
-            prev_direction = -1  # previous phase was DOWN
+    confluences = _collect_confluences(snapshots, settings)
+    score = len(confluences)
 
-    in_zone = position is not None and lower <= position <= upper
-
-    return Confluence(
-        symbol=snapshot.symbol,
-        in_zone=in_zone,
-        position=position,
-        lower_ratio=lower,
-        upper_ratio=upper,
-        lower_price=lower_price,
-        upper_price=upper_price,
-        current_price=current_price,
-        prev_phase_direction=prev_direction,
+    return Signal(
+        symbol=symbol,
+        direction=direction,
+        triggered=score >= 1,
+        score=score,
+        confluences=confluences,
+        pos_4h=pos4h,
+        rsi_4h=rsi4h,
+        extension=extension,
     )
+
+
+def _direction(snap4h: Snapshot) -> str | None:
+    """Direction from the previous completed phase: DOWN -> SHORT, UP -> LONG."""
+    start = snap4h.prev_phase_start_price
+    end = snap4h.prev_phase_end_price
+    if start is None or end is None:
+        return None
+    if end < start:
+        return "SHORT"  # previous phase was DOWN
+    if end > start:
+        return "LONG"  # previous phase was UP
+    return None
+
+
+def _trigger(
+    direction: str, pos4h: float | None, rsi4h: float | None, extension: bool, settings
+) -> bool:
+    if pos4h is None or rsi4h is None:
+        return False
+
+    if extension:
+        if not _in_extension_band(pos4h):
+            return False
+    else:
+        if direction == "SHORT" and pos4h < FIBO_MID:
+            return False
+        if direction == "LONG" and pos4h > FIBO_MID:
+            return False
+
+    if direction == "SHORT":
+        return rsi4h >= settings.trigger_rsi_short
+    return rsi4h <= settings.trigger_rsi_long
+
+
+def _in_extension_band(pos: float) -> bool:
+    return any(lo <= pos <= hi for lo, hi in EXTENSION_BANDS)
+
+
+def _collect_confluences(snapshots: dict[str, Snapshot], settings) -> list[str]:
+    out: list[str] = []
+    for tf in CONFLUENCE_TIMEFRAMES:
+        snap = snapshots.get(tf)
+        if snap is None:
+            continue
+        if snap.rsi is not None:
+            if snap.rsi >= settings.rsi_overbought:
+                out.append(f"{tf} RSI {snap.rsi:.1f} (OB)")
+            elif snap.rsi <= settings.rsi_oversold:
+                out.append(f"{tf} RSI {snap.rsi:.1f} (OS)")
+        if snap.price_position is not None and snap.price_position >= FIBO_MID:
+            out.append(f"{tf} fibo {snap.price_position:.2f} (past 0.5)")
+    return out
+
+
+def _first_symbol(snapshots: dict[str, Snapshot]) -> str:
+    return next(iter(snapshots.values())).symbol if snapshots else "?"

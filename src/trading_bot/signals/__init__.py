@@ -1,5 +1,5 @@
-"""Signal strategy (ZigZag + Fibonacci confluence)."""
+"""Signal strategy (ZigZag + Fibonacci + RSI confluence)."""
 
-from .strategy import Confluence, evaluate_confluence
+from .strategy import Signal, evaluate_strategy
 
-__all__ = ["Confluence", "evaluate_confluence"]
+__all__ = ["Signal", "evaluate_strategy"]
