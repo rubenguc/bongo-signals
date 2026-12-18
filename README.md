@@ -1,20 +1,21 @@
 # trading-bot
 
-A BTC trading bot built around a **ZigZag + Fibonacci + RSI** strategy.
+A multi-asset trading bot built around a **ZigZag + Fibonacci + RSI** strategy.
+It tracks crypto (BTC, ETH, DOGE) and equity index perps (QQQ = Nasdaq 100,
+SPY = S&P 500) across **1h / 4h / 1d**, stores everything in SQLite, and emits
+signals from a 4H trigger plus 1H/1D confluence scoring.
 
-This is the **first step**: a Python (uv-managed) foundation that fetches BTC
-prices from Binance and computes **ZigZag** pivots and **Fibonacci** levels,
-ported 1:1 from the Pine Script at
-[`references/zigzag-pinescript.pine`](references/zigzag-pinescript.pine), with
-logs you can validate against TradingView.
+The ZigZag and Fibonacci math is ported 1:1 from the Pine Script at
+[`references/zigzag-pinescript.pine`](references/zigzag-pinescript.pine), and
+the RSI + divergence logic follows TradingView's built-in RSI indicator, so
+results can be validated against TradingView.
 
-> Roadmap (future features): RSI confluence → Telegram signals → Bitunix
-> auto-trading. The package structure already reserves space for them
-> (`indicators/rsi.py`, `notifiers/`, `signals/`).
+> Roadmap (future features): Telegram signal delivery → Bitunix auto-trading.
+> The package structure already reserves space for them (`notifiers/`).
 
 ## Requirements
 
-- [uv](https://docs.astral.sh/uv/) (installed)
+- [uv](https://docs.astral.sh/uv/)
 - Python 3.11+ (uv will fetch 3.12 for you)
 
 ## Install
@@ -26,144 +27,173 @@ uv sync
 This creates the virtualenv, installs dependencies, and installs the
 `trading-bot` CLI.
 
-## Usage
+## Commands at a glance
 
-### Fetch BTC klines from Binance
+| Command | What it does |
+| ------- | ------------ |
+| `trading-bot fetch` | Fetch klines from Binance and save to CSV |
+| `trading-bot analyze` | Run ZigZag + Fibonacci on live data or a CSV |
+| `trading-bot collect` | Fetch + analyze + store every asset × timeframe in SQLite |
+| `trading-bot check` | One strategy tick: refresh data, evaluate signals |
+| `trading-bot watch` | Run `check` every N minutes (default 10) |
+
+## Fetch and analyze (single symbol)
 
 ```bash
+# Fetch klines to data/btcusdt_1h.csv (no API key needed — public market data)
 uv run trading-bot fetch --symbol BTCUSDT --interval 1h --limit 500
-```
 
-Saves to `data/btcusdt_1h.csv`. No API key is needed (public market data).
-
-### Run ZigZag + Fibonacci analysis (live)
-
-```bash
+# Live ZigZag + Fibonacci analysis: last 3 phases + fibo levels
 uv run trading-bot analyze --interval 1h --period 25
-```
 
-This fetches live klines, then logs the last 3 **ZigZag phases** and the
-**Fibonacci levels**, formatted like the Pine labels (`0.382(64123.45)`).
-
-### Analyze an existing CSV (e.g. a TradingView export)
-
-```bash
+# Analyze an existing CSV (ours or a TradingView export)
 uv run trading-bot analyze --csv data/btcusdt_1h.csv --period 25
-```
 
-### Machine-readable output
-
-```bash
+# Machine-readable JSON
 uv run trading-bot analyze --interval 1h --json
 ```
 
-### Configuration
+The fibo labels use the Pine format: `0.382(64123.45)`.
 
-All settings come from environment variables or a `.env` file (see
-[`.env.example`](.env.example)). Key options:
+## Assets config
 
-| Variable            | Default     | Pine input                  |
-| ------------------- | ----------- | --------------------------- |
-| `SYMBOL`            | `BTCUSDT`   | —                           |
-| `INTERVAL`          | `1h`        | —                           |
-| `LIMIT`             | `500`       | —                           |
-| `ZIGZAG_PERIOD`     | `25`        | `ZigZag Period` (`prd`)     |
-| `ENABLE_382/500/618/786` | `true` | Retracement level toggles |
-| `ENABLE_EXT`        | `true`      | `Show Extensions`           |
-| `MAX_EXTENSION`     | `3.0`       | `Max Extension Level`       |
-| `ENABLE_EXT_25/50/618` | `true`   | `.25/.50/.618` sub-extensions |
-| `PRICE_PRECISION`   | `2`         | `round_to_mintick` decimals |
+Tracked assets live in [`config/assets.yaml`](config/assets.yaml):
+
+| Symbol | Name | Kind | Source |
+| ------ | ---- | ---- | ------ |
+| `BTCUSDT` | Bitcoin | crypto | `binance` (spot) |
+| `ETHUSDT` | Ethereum | crypto | `binance` (spot) |
+| `DOGEUSDT` | Dogecoin | crypto | `binance` (spot) |
+| `QQQUSDT` | Nasdaq 100 (QQQ) | etf | `binance_futures` (USDⓈ-M) |
+| `SPYUSDT` | S&P 500 (SPY) | etf | `binance_futures` (USDⓈ-M) |
+
+Each asset declares `symbol`, `name`, `kind`, `source`, `timeframes`
+(`[1h, 4h, 1d]`), and optional `price_precision`. ZigZag period is global
+(`ZIGZAG_PERIOD`, default **25**). To add a coin, append an entry and re-run
+`collect` / `check`.
+
+> `QQQUSDT` / `SPYUSDT` are Binance **USDⓈ-M futures** equity perpetuals
+> (`fapi.binance.com`), not spot symbols — that's why they use the
+> `binance_futures` source. Their daily history is short (listed ~April 2026).
 
 ## Multi-asset collection (SQLite)
-
-Assets are declared in [`config/assets.yaml`](config/assets.yaml) (BTC, ETH,
-DOGE + QQQUSDT/SPYUSDT equity perps seeded). Each asset lists its `source`
-(`binance` spot or `binance_futures` USDⓈ-M), `kind`, and `timeframes`. To
-fetch, analyze, and persist everything into SQLite:
 
 ```bash
 uv run trading-bot collect
 ```
 
-This fetches every asset × timeframe (1h, 4h, 1d by default), computes ZigZag +
-Fibonacci, and stores:
+Fetches every asset × timeframe, computes ZigZag + Fibonacci + RSI, and stores
+in `data/trading.db` (stdlib SQLite, D1-portable schema):
 
-- `klines` — the OHLCV bars (keyed by symbol + interval + open time)
+- `assets` — synced copy of the config
+- `klines` — OHLCV bars (symbol + interval + open time)
 - `analysis_snapshots` — per-timeframe state: current phase direction,
-  previous-phase start/end, fibo levels, current price, and `price_position`
-  (where price sits within the previous phase, as a ratio comparable to the
-  fibo levels)
+  previous-phase start/end, fibo levels, current price, `price_position`
+  (ratio of where price sits within the previous phase, comparable to the fibo
+  ratios), `rsi`, `rsi_divergence`, pivots
 
-The database is `data/trading.db` (SQLite, D1-portable). Limit to one symbol
-with `--asset BTCUSDT`, or point at a different config/db with `--config` /
-`--db`. The poll interval (`POLL_INTERVAL_MINUTES`, default 30) drives the
-upcoming `watch` scheduler.
+Options: `--asset BTCUSDT` (repeatable), `--config`, `--db`.
 
-## Strategy check (simulated 30m tick)
+## Strategy check
 
-`uv run trading-bot check` refreshes every asset × timeframe and evaluates the
-strategy:
-
-- **Trigger (4H)** — direction from the previous completed phase:
-  - SHORT (previous phase DOWN): price past the 0.5 fibo and RSI(4H) ≥ 65.
-  - LONG (previous phase UP): price no further than 0.5 fibo and RSI(4H) ≤ 35.
-  - Extension: if the 4H position passes the 100% level, only the bands
-    [1.50–1.618] and [2.50–2.618] count.
-- **Confluences (+1 each)** — 1H/1D RSI ≥ 70 or ≤ 30, and 1H/1D price past 0.5.
-
-A signal fires when the trigger holds with at least one confluence:
-
-```
-[SIGNAL] BTCUSDT SHORT | score=2
-    - 1h RSI 72.3 (OB)
-    - 1d fibo 0.62 (past 0.5)
-ETHUSDT: no signal (4h prev=LONG pos=0.42 rsi=48.0)
-signals: 1/2 assets
+```bash
+uv run trading-bot check
 ```
 
-Thresholds are configurable via env: `TRIGGER_RSI_SHORT` (65),
-`TRIGGER_RSI_LONG` (35), `RSI_OVERBOUGHT` (70), `RSI_OVERSOLD` (30), `RSI_LENGTH`.
-Limit symbols with `--asset`, or point elsewhere with `--db`/`--config`.
+Refreshes every asset × timeframe, then evaluates the strategy per asset:
 
-### Run the check on a schedule (watch)
+- **Trigger (4H)** — direction comes from the previous completed phase:
+  - `SHORT` (previous phase DOWN): position ≥ 0.5 fibo **and** RSI(4H) ≥ 65
+  - `LONG` (previous phase UP): position ≤ 0.5 fibo **and** RSI(4H) ≤ 35
+  - **Extension**: when the 4H position passes 100% (> 1.0), the fibo condition
+    is replaced by the bands `[1.50, 1.618]` and `[2.50, 2.618]` (RSI still
+    applies)
+- **Confluences (+1 each)** — on **1H** and **1D**:
+  - RSI ≥ 70 or ≤ 30
+  - price position past 0.5 fibo
+
+A signal is emitted only when the trigger holds **and** at least one confluence
+is present, listing each confluence and the score:
+
+```
+[SIGNAL] QQQUSDT SHORT | score=2
+    - 1h fibo 1.40 (past 0.5)
+    - 1d fibo 1.63 (past 0.5)
+BTCUSDT: no signal (4h prev=LONG pos=0.604 rsi=45.8)
+signals: 1/5 assets
+```
+
+Options: `--asset` (repeatable), `--db`, `--config`.
+
+### Run the check on a schedule
 
 ```bash
 uv run trading-bot watch
 ```
 
-Runs `check` every **10 minutes** by default (`POLL_INTERVAL_MINUTES`), printing a
-tick header before each run. Override the interval for a run:
+Runs `check` every **10 minutes** by default (`POLL_INTERVAL_MINUTES`), with a
+tick header before each run. Override for one run:
 
 ```bash
 uv run trading-bot watch --interval-minutes 5
 ```
 
-Stop with `Ctrl-C`. `watch` accepts the same `--asset`, `--db`, and `--config`
+Stop with `Ctrl-C`. `watch` accepts the same `--asset`, `--db`, `--config`
 options as `check`.
+
+## Indicators
+
+- **ZigZag** — rolling-period pivot detection ported from the Pine script
+  (no confirmation lag: the pivot sits on the bar that forms the extreme; the
+  first `period - 1` bars are warmup).
+- **Fibonacci** — retracement levels (0.382, 0.5, 0.618, 0.786) plus extensions
+  up to 3.0 with .25/.50/.618 sub-steps, computed from the previous completed
+  phase.
+- **RSI** — Wilder's RSI (length 14, SMA-seeded to match TradingView `ta.rma`),
+  critical levels ≥ 70 (overbought) / ≤ 30 (oversold).
+- **Divergence** — regular bullish/bearish divergence (RSI pivots with
+  lookback 5/5, gap 5–60 bars), stored per timeframe.
+
+## Configuration
+
+All settings come from environment variables or a `.env` file (see
+[`.env.example`](.env.example)). Key options:
+
+| Variable | Default | Notes |
+| -------- | ------- | ----- |
+| `SYMBOL` | `BTCUSDT` | single-symbol commands |
+| `INTERVAL` | `1h` | single-symbol commands |
+| `LIMIT` | `500` | klines per fetch |
+| `ZIGZAG_PERIOD` | `25` | Pine `prd` |
+| `ENABLE_382/500/618/786` | `true` | retracement toggles |
+| `ENABLE_EXT` | `true` | extensions |
+| `MAX_EXTENSION` | `3.0` | max extension level |
+| `ENABLE_EXT_25/50/618` | `true` | sub-extensions |
+| `PRICE_PRECISION` | `2` | fibo label decimals |
+| `BINANCE_BASE_URL` | `https://api.binance.com` | spot |
+| `BINANCE_FUTURES_BASE_URL` | `https://fapi.binance.com` | USDⓈ-M futures |
+| `ASSETS_PATH` | `config/assets.yaml` | tracked assets |
+| `DB_PATH` | `data/trading.db` | SQLite path |
+| `POLL_INTERVAL_MINUTES` | `10` | `watch` interval |
+| `RSI_LENGTH` | `14` | RSI period |
+| `RSI_OVERBOUGHT` / `RSI_OVERSOLD` | `70` / `30` | confluence RSI levels |
+| `TRIGGER_RSI_SHORT` / `TRIGGER_RSI_LONG` | `65` / `35` | 4H trigger RSI |
+| `DIVERGENCE_ENABLED` | `true` | compute divergence |
 
 ## Validating against TradingView
 
-1. Open TradingView, load **BTCUSDT** on the **1h** chart (or the same
-   interval you used).
+1. Open TradingView, load the symbol on the same timeframe (e.g. **BTCUSDT**,
+   **1h**).
 2. Add the Pine Script from `references/zigzag-pinescript.pine`, keeping
-   `ZigZag Period = 25` (or your `--period`).
+   `ZigZag Period = 25` (or your `--period`), and the built-in RSI indicator
+   for RSI/divergence checks.
 3. In this repo, run:
    ```bash
    uv run trading-bot analyze --interval 1h --period 25
    ```
-4. Compare:
-   - The **last few pivots** in the `[phase ...]` logs against the ZigZag
-     lines on the chart (price + bar timestamp).
-   - The **Fibonacci levels** in the `[fibo ...]` logs against the level
-     labels the indicator draws (same `ratio(level)` format).
-
-To compare on identical data, export the chart from TradingView
-(`Export chart data...` → CSV) and run
-`uv run trading-bot analyze --csv /path/to/export.csv --period 25`.
-
-> Note: pivots are detected with **no confirmation lag** (the Pine script uses
-> `ta.highestbars(...) == 0`), so the pivot sits on the bar that forms the
-> extreme. The first `period - 1` bars are warmup.
+4. Compare the `[phase ...]` pivots and `[fibo ...]` prices against the chart.
+   For identical data, export the chart CSV (`Export chart data...`) and run
+   `uv run trading-bot analyze --csv /path/to/export.csv --period 25`.
 
 ## Development
 
@@ -180,17 +210,21 @@ src/trading_bot/
 ├── config.py          # settings (env / .env), mirrors Pine inputs
 ├── assets.py          # asset config model + YAML loader
 ├── storage.py         # SQLite persistence (assets/klines/snapshots)
-├── exchange/          # market-data clients (binance; factory for more)
+├── exchange/
+│   ├── binance.py     # BinanceClient (spot) + BinanceFuturesClient (fapi)
+│   └── __init__.py    # get_client(source) factory
 ├── indicators/
 │   ├── zigzag.py      # ZigZag pivot detection (Pine port)
 │   ├── fibo.py        # Fibonacci ratios + levels
-│   └── rsi.py         # (future) RSI
+│   └── rsi.py         # Wilder RSI + regular divergence
+├── collector.py       # per-asset fetch + analyze + persist
 ├── engine.py          # analysis pipeline + snapshot builder
 ├── report.py          # phase + fibo logging
 ├── io.py              # CSV load/save (ours + TradingView)
-├── cli.py             # `trading-bot fetch|analyze|collect`
+├── signals/strategy.py  # 4H trigger + 1H/1D confluence scoring
 ├── notifiers/         # (future) Telegram
-└── signals/           # (future) strategy
+└── cli.py             # `trading-bot fetch|analyze|collect|check|watch`
 
-config/assets.yaml     # tracked assets (BTC, ETH)
+config/assets.yaml     # tracked assets (BTC, ETH, DOGE, QQQ, SPY)
+references/zigzag-pinescript.pine  # original Pine source
 ```
