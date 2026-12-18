@@ -1,7 +1,8 @@
-"""Analysis engine: load OHLC -> ZigZag -> Fibonacci -> result."""
+"""Analysis engine: load OHLC -> ZigZag -> Fibonacci -> result + snapshot."""
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -24,6 +25,24 @@ class AnalysisResult:
     phases: list[Phase]  # oldest first
     ratios: list[float]
     levels: list[FiboLevel]  # empty if fewer than 3 pivots
+
+
+@dataclass
+class Snapshot:
+    """Persistable per-timeframe state used for the confluence signal."""
+
+    symbol: str
+    interval: str
+    captured_at: int  # unix ms
+    phase_direction: int | None  # +1 UP / -1 DOWN (current forming phase)
+    prev_phase_start_price: float | None
+    prev_phase_start_time: int | None
+    prev_phase_end_price: float | None
+    prev_phase_end_time: int | None
+    current_price: float | None
+    price_position: float | None  # ratio within previous phase
+    fibo_levels: list[dict]  # [{ratio, price}]
+    pivots: list[dict]  # [{bar_index, price, direction, timestamp_ms}]
 
 
 def analyze(df: pd.DataFrame, settings: Settings) -> AnalysisResult:
@@ -62,6 +81,52 @@ def analyze(df: pd.DataFrame, settings: Settings) -> AnalysisResult:
         phases=phases,
         ratios=ratios,
         levels=levels,
+    )
+
+
+def build_snapshot(
+    result: AnalysisResult, current_price: float, captured_at: int | None = None
+) -> Snapshot:
+    """Derive the persistable snapshot from an AnalysisResult.
+
+    `price_position` is the continuous ratio of where the current price sits
+    within the previous phase: 0 = at the phase start (the pivot where the
+    current phase begins), 1 = at the opposite pivot (full extension), >1 or
+    <0 = beyond. It compares directly to the Fibonacci ratios.
+    """
+    pivots = result.pivots
+    phase_direction = pivots[0].direction if pivots else None
+
+    prev_end = pivots[1] if len(pivots) >= 3 else None  # end of previous phase
+    prev_start = pivots[2] if len(pivots) >= 3 else None  # start of previous phase
+
+    price_position: float | None = None
+    if prev_end is not None and prev_start is not None:
+        diff = prev_start.price - prev_end.price
+        if diff != 0:
+            price_position = (current_price - prev_end.price) / diff
+
+    return Snapshot(
+        symbol=result.symbol,
+        interval=result.interval,
+        captured_at=captured_at if captured_at is not None else _now_ms(),
+        phase_direction=phase_direction,
+        prev_phase_start_price=prev_start.price if prev_start else None,
+        prev_phase_start_time=_to_ms(prev_start.timestamp) if prev_start else None,
+        prev_phase_end_price=prev_end.price if prev_end else None,
+        prev_phase_end_time=_to_ms(prev_end.timestamp) if prev_end else None,
+        current_price=current_price,
+        price_position=price_position,
+        fibo_levels=[{"ratio": round(lv.ratio, 3), "price": lv.price} for lv in result.levels],
+        pivots=[
+            {
+                "bar_index": p.bar_index,
+                "price": p.price,
+                "direction": p.direction,
+                "timestamp_ms": _to_ms(p.timestamp),
+            }
+            for p in pivots
+        ],
     )
 
 
@@ -110,6 +175,16 @@ def result_to_dict(result: AnalysisResult, settings: Settings) -> dict:
             for lv in result.levels
         ],
     }
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _to_ms(value) -> int | None:
+    if value is None:
+        return None
+    return int(pd.Timestamp(value).timestamp() * 1000)
 
 
 def _iso(value: datetime | None) -> str | None:

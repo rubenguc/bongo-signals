@@ -1,0 +1,24 @@
+# Assets to track. Add more entries here — crypto, stocks, commodities, forex.
+#   symbol     - ticker as the data source expects it (uppercase for Binance)
+#   name       - optional human label
+#   kind       - crypto | stock | commodity | forex
+#   source     - data client id (binance for now; others added later)
+#   timeframes - confluence inputs, Binance interval format (1m, 5m, 15m, 1h, 4h, 1d, ...)
+# ZigZag period is global: ZIGZAG_PERIOD env (default 25).
+# Optional per-asset override (falls back to env/.env when omitted):
+#   price_precision - fibo label decimals (default PRICE_PRECISION=2)
+
+assets:
+  - symbol: BTCUSDT
+    name: Bitcoin
+    kind: crypto
+    source: binance
+    timeframes: [1h, 4h, 1d]
+    price_precision: 2
+
+  - symbol: ETHUSDT
+    name: Ethereum
+    kind: crypto
+    source: binance
+    timeframes: [1h, 4h, 1d]
+    price_precision: 2
