@@ -43,6 +43,8 @@ class Snapshot:
     price_position: float | None  # ratio within previous phase
     fibo_levels: list[dict]  # [{ratio, price}]
     pivots: list[dict]  # [{bar_index, price, direction, timestamp_ms}]
+    rsi: float | None = None
+    rsi_divergence: str | None = None  # "bull" | "bear"
 
 
 def analyze(df: pd.DataFrame, settings: Settings) -> AnalysisResult:
@@ -85,7 +87,11 @@ def analyze(df: pd.DataFrame, settings: Settings) -> AnalysisResult:
 
 
 def build_snapshot(
-    result: AnalysisResult, current_price: float, captured_at: int | None = None
+    result: AnalysisResult,
+    current_price: float,
+    captured_at: int | None = None,
+    rsi_value: float | None = None,
+    divergence: str | None = None,
 ) -> Snapshot:
     """Derive the persistable snapshot from an AnalysisResult.
 
@@ -127,6 +133,8 @@ def build_snapshot(
             }
             for p in pivots
         ],
+        rsi=rsi_value,
+        rsi_divergence=divergence,
     )
 
 

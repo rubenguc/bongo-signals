@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS analysis_snapshots (
     price_position         REAL,               -- ratio within previous phase (0..1, >1 = extension)
     fibo_levels            TEXT,               -- JSON [{ratio, price}]
     pivots                 TEXT,               -- JSON [{bar_index, price, direction, timestamp_ms}]
+    rsi                    REAL,
+    rsi_divergence         TEXT,               -- 'bull' | 'bear'
     UNIQUE (symbol, interval, captured_at)
 );
 """
@@ -72,7 +74,16 @@ class Database:
 
     def init_schema(self) -> None:
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns added after the initial schema (keeps existing DBs working)."""
+        cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(analysis_snapshots)")}
+        if "rsi" not in cols:
+            self._conn.execute("ALTER TABLE analysis_snapshots ADD COLUMN rsi REAL")
+        if "rsi_divergence" not in cols:
+            self._conn.execute("ALTER TABLE analysis_snapshots ADD COLUMN rsi_divergence TEXT")
 
     # ---- assets ----
     def upsert_assets(self, assets: list) -> None:
@@ -154,8 +165,8 @@ class Database:
                (symbol, interval, captured_at, phase_direction,
                 prev_phase_start_price, prev_phase_start_time,
                 prev_phase_end_price, prev_phase_end_time,
-                current_price, price_position, fibo_levels, pivots)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                current_price, price_position, fibo_levels, pivots, rsi, rsi_divergence)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (symbol, interval, captured_at) DO UPDATE SET
                  phase_direction = excluded.phase_direction,
                  prev_phase_start_price = excluded.prev_phase_start_price,
@@ -165,7 +176,9 @@ class Database:
                  current_price = excluded.current_price,
                  price_position = excluded.price_position,
                  fibo_levels = excluded.fibo_levels,
-                 pivots = excluded.pivots""",
+                 pivots = excluded.pivots,
+                 rsi = excluded.rsi,
+                 rsi_divergence = excluded.rsi_divergence""",
             (
                 snap.symbol,
                 snap.interval,
@@ -179,6 +192,8 @@ class Database:
                 snap.price_position,
                 json.dumps(snap.fibo_levels),
                 json.dumps(snap.pivots),
+                snap.rsi,
+                snap.rsi_divergence,
             ),
         )
         self._conn.commit()

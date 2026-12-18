@@ -117,9 +117,15 @@ live price, and evaluates the 4h confluence:
 collected BTCUSDT 1h: 500 bars, phase=UP   pos=0.367
 ...
 BTCUSDT 4h: pos=0.614 prev=DOWN zone=[0.618-0.786] -> not in zone
+BTCUSDT RSI 1h=58.2 4h=62.1 1d=71.4(OB) | div=none
 ETHUSDT 4h: pos=0.720 prev=DOWN zone=[0.618-0.786] -> IN ZONE
+ETHUSDT RSI 1h=45.3 4h=48.9 1d=54.2 | div=bear
 confluence: 1/2 assets in 4h zone
 ```
+
+RSI is Wilder's (length 14, configurable via `RSI_LENGTH`), computed per
+timeframe, with overbought/oversold flags (`>= RSI_OVERBOUGHT` = `(OB)`,
+`<= RSI_OVERSOLD` = `(OS)`) and regular bull/bear **divergence** (`div=`).
 
 Options: `--asset BTCUSDT` to limit symbols, `--lower`/`--upper` to override the
 zone, `--db`/`--config` to point elsewhere. Direction, other timeframes, and RSI

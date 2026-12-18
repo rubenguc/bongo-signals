@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     confluence_lower: float = 0.618
     confluence_upper: float = 0.786
 
+    # RSI
+    rsi_length: int = Field(default=14, ge=1)
+    rsi_overbought: float = 70.0
+    rsi_oversold: float = 30.0
+    divergence_enabled: bool = True
+
 
 def get_settings() -> Settings:
     """Return a fresh Settings instance (reads env / .env)."""

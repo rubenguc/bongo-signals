@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 
+import pandas as pd
+
 from .config import Settings
 from .engine import Snapshot, analyze, build_snapshot
+from .indicators.rsi import detect_divergence, rsi
 from .storage import Database
 
 logger = logging.getLogger("trading_bot.collector")
@@ -37,7 +40,23 @@ def collect_asset(
         df = client.fetch_klines(asset.symbol, tf, settings.limit)
         db.upsert_klines(asset.symbol, tf, df)
         result = analyze(df, s)
-        snap = build_snapshot(result, float(df["close"].iloc[-1]))
+
+        rsi_series = rsi(df["close"], settings.rsi_length)
+        rsi_value = None if pd.isna(rsi_series.iloc[-1]) else float(rsi_series.iloc[-1])
+        divergence = None
+        if settings.divergence_enabled:
+            div_df = detect_divergence(rsi_series, df["high"], df["low"])
+            if div_df["bull"].iloc[-1]:
+                divergence = "bull"
+            elif div_df["bear"].iloc[-1]:
+                divergence = "bear"
+
+        snap = build_snapshot(
+            result,
+            float(df["close"].iloc[-1]),
+            rsi_value=rsi_value,
+            divergence=divergence,
+        )
         db.save_snapshot(snap)
         snapshots[tf] = snap
         if not quiet:

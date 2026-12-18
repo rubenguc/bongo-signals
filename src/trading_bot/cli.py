@@ -200,6 +200,7 @@ def cmd_check(settings, args: argparse.Namespace) -> int:
             confluence = evaluate_confluence(snap, live, lower=lower, upper=upper)
             results.append(confluence)
             logger.info(_render_confluence(confluence, tf))
+            logger.info(_render_rsi_line(asset.symbol, snapshots, settings))
 
         in_zone = [r for r in results if r.in_zone]
         logger.info("confluence: %d/%d assets in %s zone", len(in_zone), len(results), tf)
@@ -222,6 +223,25 @@ def _render_confluence(c: Confluence, tf: str) -> str:
     verdict = "IN ZONE" if c.in_zone else "not in zone"
     zone = f"{c.lower_ratio:.3f}-{c.upper_ratio:.3f}"
     return f"{c.symbol} {tf}: pos={pos} prev={direction} zone=[{zone}] -> {verdict}"
+
+
+def _render_rsi_line(symbol: str, snapshots: dict, settings) -> str:
+    parts = []
+    for tf_, snap in snapshots.items():
+        if snap.rsi is None:
+            parts.append(f"{tf_}=?")
+            continue
+        value = snap.rsi
+        if value >= settings.rsi_overbought:
+            flag = "(OB)"
+        elif value <= settings.rsi_oversold:
+            flag = "(OS)"
+        else:
+            flag = ""
+        parts.append(f"{tf_}={value:.1f}{flag}")
+    divs = [(tf_, s.rsi_divergence) for tf_, s in snapshots.items() if s.rsi_divergence]
+    div_txt = ",".join(f"{tf_}:{d}" for tf_, d in divs) or "none"
+    return f"{symbol} RSI {' '.join(parts)} | div={div_txt}"
 
 
 def main(argv: list[str] | None = None) -> int:
