@@ -117,8 +117,8 @@ is present, listing each confluence and the score:
 
 ```
 [SIGNAL] QQQUSDT SHORT | score=2
-    - 1h fibo 1.40 (past 0.5)
-    - 1d fibo 1.63 (past 0.5)
+    - 1h fibo [1.25,1.5]
+    - 1d fibo [1.618,2]
 BTCUSDT: no signal (4h prev=LONG pos=0.604 rsi=45.8)
 signals: 1/5 assets
 ```

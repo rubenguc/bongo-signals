@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..engine import Snapshot
+from ..indicators.fibo import build_fibo_ratios
 
 EXTENSION_BANDS: tuple[tuple[float, float], ...] = ((1.50, 1.618), (2.50, 2.618))
 FIBO_MID = 0.5
@@ -121,6 +122,7 @@ def _in_extension_band(pos: float) -> bool:
 
 def _collect_confluences(snapshots: dict[str, Snapshot], settings) -> list[str]:
     out: list[str] = []
+    ratios = _fibo_ratios(settings)
     for tf in CONFLUENCE_TIMEFRAMES:
         snap = snapshots.get(tf)
         if snap is None:
@@ -131,8 +133,39 @@ def _collect_confluences(snapshots: dict[str, Snapshot], settings) -> list[str]:
             elif snap.rsi <= settings.rsi_oversold:
                 out.append(f"{tf} RSI {snap.rsi:.1f} (OS)")
         if snap.price_position is not None and snap.price_position >= FIBO_MID:
-            out.append(f"{tf} fibo {snap.price_position:.2f} (past 0.5)")
+            band = _fibo_band(snap.price_position, ratios)
+            out.append(f"{tf} fibo {band}")
     return out
+
+
+def _fibo_ratios(settings) -> list[float]:
+    return build_fibo_ratios(
+        enable_382=settings.enable_382,
+        enable_500=settings.enable_500,
+        enable_618=settings.enable_618,
+        enable_786=settings.enable_786,
+        enable_ext=settings.enable_ext,
+        max_extension=settings.max_extension,
+        enable_ext_25=settings.enable_ext_25,
+        enable_ext_50=settings.enable_ext_50,
+        enable_ext_618=settings.enable_ext_618,
+    )
+
+
+def _fibo_band(position: float, ratios: list[float]) -> str:
+    """Return the fibo range bracketing `position`, e.g. `[1,1.25]`."""
+    for lo, hi in zip(ratios, ratios[1:], strict=False):
+        if lo <= position < hi:
+            return f"[{_fmt_ratio(lo)},{_fmt_ratio(hi)}]"
+    if ratios and position >= ratios[-1]:
+        return f"[{_fmt_ratio(ratios[-1])},+inf)"
+    if ratios:
+        return f"(-inf,{_fmt_ratio(ratios[0])}]"
+    return f"[{position:.2f}]"
+
+
+def _fmt_ratio(value: float) -> str:
+    return f"{value:g}"
 
 
 def _first_symbol(snapshots: dict[str, Snapshot]) -> str:

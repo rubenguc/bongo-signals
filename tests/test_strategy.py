@@ -119,3 +119,16 @@ def test_all_confluences_counted():
     sig = evaluate_strategy(snaps, Settings())
     assert sig.triggered is True
     assert sig.score == 4
+
+
+def test_fibo_confluence_reports_range_not_position():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=1.40, rsi=50.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.60, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert "1h fibo [1.25,1.5]" in sig.confluences
+    assert "1d fibo [0.5,0.618]" in sig.confluences
+    # the raw position value is not shown
+    assert all("1.40" not in c and "0.60" not in c for c in sig.confluences)
