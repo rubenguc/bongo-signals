@@ -45,6 +45,7 @@ class Snapshot:
     pivots: list[dict]  # [{bar_index, price, direction, timestamp_ms}]
     rsi: float | None = None
     rsi_divergence: str | None = None  # "bull" | "bear"
+    candle_time: int | None = None  # open time (unix ms) of the last bar in this timeframe
 
 
 def analyze(df: pd.DataFrame, settings: Settings) -> AnalysisResult:
@@ -135,6 +136,7 @@ def build_snapshot(
         ],
         rsi=rsi_value,
         rsi_divergence=divergence,
+        candle_time=_to_ms(result.last_time) if result.last_time is not None else None,
     )
 
 

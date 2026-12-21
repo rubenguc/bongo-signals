@@ -21,6 +21,7 @@ A signal fires when the trigger holds AND at least one confluence is present.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 
 from ..engine import Snapshot
@@ -40,7 +41,16 @@ class Signal:
     confluences: list[str] = field(default_factory=list)
     pos_4h: float | None = None
     rsi_4h: float | None = None
+    fibo_4h: str | None = None  # fibo range band of the 4H candle (e.g. "[1,1.25]")
     extension: bool = False
+    candle_time: int | None = None  # open time (unix ms) of the trigger candle
+    id: str | None = None  # deterministic hash for dedupe
+
+
+def make_signal_id(symbol: str, timeframe: str, candle_time: int, direction: str) -> str:
+    """Deterministic, unique id for a signal: hash of symbol + timeframe + candle + direction."""
+    raw = f"{symbol}|{timeframe}|{candle_time}|{direction}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
 def evaluate_strategy(snapshots: dict[str, Snapshot], settings) -> Signal:
@@ -52,6 +62,9 @@ def evaluate_strategy(snapshots: dict[str, Snapshot], settings) -> Signal:
     rsi4h = snap4h.rsi if snap4h is not None else None
     direction = _direction(snap4h) if snap4h is not None else None
     extension = pos4h is not None and pos4h > 1.0
+    candle_time = snap4h.candle_time if snap4h is not None else None
+    ratios = _fibo_ratios(settings)
+    fibo_4h = _fibo_band(pos4h, ratios) if pos4h is not None else None
 
     if (
         snap4h is None
@@ -65,11 +78,16 @@ def evaluate_strategy(snapshots: dict[str, Snapshot], settings) -> Signal:
             score=0,
             pos_4h=pos4h,
             rsi_4h=rsi4h,
+            fibo_4h=fibo_4h,
             extension=extension,
+            candle_time=candle_time,
         )
 
-    confluences = _collect_confluences(snapshots, settings)
+    confluences = _collect_confluences(snapshots, settings, ratios)
     score = len(confluences)
+    sig_id = None
+    if score >= 1 and direction is not None and candle_time is not None:
+        sig_id = make_signal_id(symbol, settings.confluence_timeframe, candle_time, direction)
 
     return Signal(
         symbol=symbol,
@@ -79,7 +97,10 @@ def evaluate_strategy(snapshots: dict[str, Snapshot], settings) -> Signal:
         confluences=confluences,
         pos_4h=pos4h,
         rsi_4h=rsi4h,
+        fibo_4h=fibo_4h,
         extension=extension,
+        candle_time=candle_time,
+        id=sig_id,
     )
 
 
@@ -120,9 +141,12 @@ def _in_extension_band(pos: float) -> bool:
     return any(lo <= pos <= hi for lo, hi in EXTENSION_BANDS)
 
 
-def _collect_confluences(snapshots: dict[str, Snapshot], settings) -> list[str]:
+def _collect_confluences(
+    snapshots: dict[str, Snapshot], settings, ratios: list[float] | None = None
+) -> list[str]:
     out: list[str] = []
-    ratios = _fibo_ratios(settings)
+    if ratios is None:
+        ratios = _fibo_ratios(settings)
     for tf in CONFLUENCE_TIMEFRAMES:
         snap = snapshots.get(tf)
         if snap is None:

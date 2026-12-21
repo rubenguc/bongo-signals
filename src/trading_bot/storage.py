@@ -6,12 +6,14 @@ SQLite under the hood. Tables:
 - `assets`              — synced copy of the assets config
 - `klines`              — OHLCV bars, keyed by (symbol, interval, open_time ms)
 - `analysis_snapshots`  — per-timeframe ZigZag/Fibonacci state over time
+- `signals`             — uniquely emitted signals (deduped by signal id)
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +60,19 @@ CREATE TABLE IF NOT EXISTS analysis_snapshots (
     pivots                 TEXT,               -- JSON [{bar_index, price, direction, timestamp_ms}]
     rsi                    REAL,
     rsi_divergence         TEXT,               -- 'bull' | 'bear'
+    candle_time            INTEGER,            -- open time (unix ms) of the last bar
     UNIQUE (symbol, interval, captured_at)
+);
+
+CREATE TABLE IF NOT EXISTS signals (
+    id          TEXT PRIMARY KEY,              -- hash of symbol + timeframe + candle + direction
+    symbol      TEXT NOT NULL,
+    interval    TEXT NOT NULL,
+    candle_time INTEGER NOT NULL,              -- open time (unix ms) of the trigger candle
+    direction   TEXT NOT NULL,                 -- 'LONG' | 'SHORT'
+    score       INTEGER NOT NULL,
+    confluences TEXT NOT NULL,                 -- JSON list of confluence strings
+    created_at  INTEGER NOT NULL               -- unix milliseconds
 );
 """
 
@@ -84,6 +98,8 @@ class Database:
             self._conn.execute("ALTER TABLE analysis_snapshots ADD COLUMN rsi REAL")
         if "rsi_divergence" not in cols:
             self._conn.execute("ALTER TABLE analysis_snapshots ADD COLUMN rsi_divergence TEXT")
+        if "candle_time" not in cols:
+            self._conn.execute("ALTER TABLE analysis_snapshots ADD COLUMN candle_time INTEGER")
 
     # ---- assets ----
     def upsert_assets(self, assets: list) -> None:
@@ -165,8 +181,9 @@ class Database:
                (symbol, interval, captured_at, phase_direction,
                 prev_phase_start_price, prev_phase_start_time,
                 prev_phase_end_price, prev_phase_end_time,
-                current_price, price_position, fibo_levels, pivots, rsi, rsi_divergence)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                current_price, price_position, fibo_levels, pivots, rsi, rsi_divergence,
+                candle_time)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (symbol, interval, captured_at) DO UPDATE SET
                  phase_direction = excluded.phase_direction,
                  prev_phase_start_price = excluded.prev_phase_start_price,
@@ -178,7 +195,8 @@ class Database:
                  fibo_levels = excluded.fibo_levels,
                  pivots = excluded.pivots,
                  rsi = excluded.rsi,
-                 rsi_divergence = excluded.rsi_divergence""",
+                 rsi_divergence = excluded.rsi_divergence,
+                  candle_time = excluded.candle_time""",
             (
                 snap.symbol,
                 snap.interval,
@@ -194,6 +212,7 @@ class Database:
                 json.dumps(snap.pivots),
                 snap.rsi,
                 snap.rsi_divergence,
+                snap.candle_time,
             ),
         )
         self._conn.commit()
@@ -206,6 +225,41 @@ class Database:
             (symbol, interval),
         ).fetchone()
         return dict(row) if row else None
+
+    # ---- signals ----
+    def signal_exists(self, signal_id: str) -> bool:
+        row = self._conn.execute("SELECT 1 FROM signals WHERE id = ?", (signal_id,)).fetchone()
+        return row is not None
+
+    def record_signal(
+        self,
+        signal_id: str,
+        symbol: str,
+        interval: str,
+        candle_time: int,
+        direction: str,
+        score: int,
+        confluences: list[str],
+        created_at: int | None = None,
+    ) -> bool:
+        """Persist a signal. Returns True if it was newly recorded (deduped)."""
+        cur = self._conn.execute(
+            """INSERT OR IGNORE INTO signals
+               (id, symbol, interval, candle_time, direction, score, confluences, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                signal_id,
+                symbol,
+                interval,
+                candle_time,
+                direction,
+                score,
+                json.dumps(confluences),
+                created_at if created_at is not None else int(time.time() * 1000),
+            ),
+        )
+        self._conn.commit()
+        return cur.rowcount > 0
 
     def close(self) -> None:
         self._conn.close()

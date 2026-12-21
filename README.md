@@ -61,9 +61,9 @@ Tracked assets live in [`config/assets.yaml`](config/assets.yaml):
 
 | Symbol | Name | Kind | Source |
 | ------ | ---- | ---- | ------ |
-| `BTCUSDT` | Bitcoin | crypto | `binance` (spot) |
-| `ETHUSDT` | Ethereum | crypto | `binance` (spot) |
-| `DOGEUSDT` | Dogecoin | crypto | `binance` (spot) |
+| `BTCUSDT` | Bitcoin | crypto | `binance_futures` (USDⓈ-M) |
+| `ETHUSDT` | Ethereum | crypto | `binance_futures` (USDⓈ-M) |
+| `DOGEUSDT` | Dogecoin | crypto | `binance_futures` (USDⓈ-M) |
 | `QQQUSDT` | Nasdaq 100 (QQQ) | etf | `binance_futures` (USDⓈ-M) |
 | `SPYUSDT` | S&P 500 (SPY) | etf | `binance_futures` (USDⓈ-M) |
 
@@ -72,9 +72,10 @@ Each asset declares `symbol`, `name`, `kind`, `source`, `timeframes`
 (`ZIGZAG_PERIOD`, default **25**). To add a coin, append an entry and re-run
 `collect` / `check`.
 
-> `QQQUSDT` / `SPYUSDT` are Binance **USDⓈ-M futures** equity perpetuals
-> (`fapi.binance.com`), not spot symbols — that's why they use the
-> `binance_futures` source. Their daily history is short (listed ~April 2026).
+> All tracked assets use Binance **USDⓈ-M futures** (`fapi.binance.com`):
+> crypto perpetuals (BTC/ETH/DOGE) and equity perpetuals (`QQQUSDT` /
+> `SPYUSDT`). The spot `binance` source still exists for any spot symbol you
+> want to add. `QQQUSDT` / `SPYUSDT` daily history is short (listed ~April 2026).
 
 ## Multi-asset collection (SQLite)
 
@@ -91,6 +92,7 @@ in `data/trading.db` (stdlib SQLite, D1-portable schema):
   previous-phase start/end, fibo levels, current price, `price_position`
   (ratio of where price sits within the previous phase, comparable to the fibo
   ratios), `rsi`, `rsi_divergence`, pivots
+- `signals` — emitted signals, deduped by a per-candle id
 
 Options: `--asset BTCUSDT` (repeatable), `--config`, `--db`.
 
@@ -113,14 +115,17 @@ Refreshes every asset × timeframe, then evaluates the strategy per asset:
   - price position past 0.5 fibo
 
 A signal is emitted only when the trigger holds **and** at least one confluence
-is present, listing each confluence and the score:
+is present, listing each confluence and the score. Each signal is **deduplicated
+per 4H candle** via a deterministic id (hash of symbol + timeframe + candle open
+time + direction), so the same setup isn't re-sent on every check:
 
 ```
-[SIGNAL] QQQUSDT SHORT | score=2
-    - 1h fibo [1.25,1.5]
-    - 1d fibo [1.618,2]
-BTCUSDT: no signal (4h prev=LONG pos=0.604 rsi=45.8)
-signals: 1/5 assets
+[SIGNAL] SPYUSDT SHORT | score=2 | 4h fibo [0.786,1] | id=a3b1934e834c
+    - 1h fibo [1,1.25]
+    - 1d fibo [1.5,1.618]
+BTCUSDT: no signal (4h prev=SHORT fibo [0,0.382] rsi=39.4)
+SPYUSDT: signal already sent for this 4h candle (id=a3b1934e834c)
+new signals: 1/5 assets
 ```
 
 Options: `--asset` (repeatable), `--db`, `--config`.

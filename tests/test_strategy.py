@@ -2,7 +2,7 @@
 
 from trading_bot.config import Settings
 from trading_bot.engine import Snapshot
-from trading_bot.signals.strategy import evaluate_strategy
+from trading_bot.signals.strategy import evaluate_strategy, make_signal_id
 
 
 def _snap(symbol, tf, start, end, pos, rsi):
@@ -97,6 +97,17 @@ def test_flat_phase_no_direction():
     sig = evaluate_strategy(snaps, Settings())
     assert sig.direction is None
     assert sig.triggered is False
+
+
+def test_make_signal_id_is_deterministic_and_unique_per_candle():
+    a = make_signal_id("BTCUSDT", "4h", 1700000000000, "SHORT")
+    b = make_signal_id("BTCUSDT", "4h", 1700000000000, "SHORT")
+    c = make_signal_id("BTCUSDT", "4h", 1700000000000 + 4 * 3600_000, "SHORT")
+    d = make_signal_id("BTCUSDT", "4h", 1700000000000, "LONG")
+    assert a == b  # deterministic
+    assert a != c  # different 4h candle
+    assert a != d  # different direction
+    assert len(a) == 12
 
 
 def test_trigger_without_confluence_not_signalled():

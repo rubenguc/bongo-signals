@@ -89,3 +89,19 @@ def test_latest_snapshot_none_when_empty(tmp_path):
     db = _db(tmp_path)
     assert db.latest_snapshot("BTCUSDT", "1h") is None
     db.close()
+
+
+def test_record_signal_dedupes(tmp_path):
+    db = _db(tmp_path)
+    sig_id = "abc123"
+    first = db.record_signal(
+        sig_id, "BTCUSDT", "4h", 1700000000000, "SHORT", 2, ["1h RSI 72.0 (OB)"]
+    )
+    second = db.record_signal(
+        sig_id, "BTCUSDT", "4h", 1700000000000, "SHORT", 2, ["1h RSI 72.0 (OB)"]
+    )
+    assert first is True
+    assert second is False  # duplicate id ignored
+    assert db.signal_exists(sig_id) is True
+    assert db.signal_exists("nope") is False
+    db.close()

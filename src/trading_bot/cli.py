@@ -197,22 +197,44 @@ def _run_check(settings, args: argparse.Namespace) -> list[Signal] | None:
         db.upsert_assets(assets)
         clients: dict[str, object] = {}
         results: list[Signal] = []
+        new_signals = 0
         for asset in assets:
             client = _get_or_create_client(clients, asset.source, settings)
             snapshots = collect_asset(asset, settings, db, client, quiet=True)
             signal = evaluate_strategy(snapshots, settings)
             results.append(signal)
             if signal.triggered:
-                logger.info(
-                    "[SIGNAL] %s %s | score=%d", signal.symbol, signal.direction, signal.score
-                )
-                for c in signal.confluences:
-                    logger.info("    - %s", c)
+                if signal.id is not None and db.record_signal(
+                    signal.id,
+                    signal.symbol,
+                    settings.confluence_timeframe,
+                    signal.candle_time or 0,
+                    signal.direction or "",
+                    signal.score,
+                    signal.confluences,
+                ):
+                    new_signals += 1
+                    logger.info(
+                        "[SIGNAL] %s %s | score=%d | 4h fibo %s | id=%s",
+                        signal.symbol,
+                        signal.direction,
+                        signal.score,
+                        signal.fibo_4h or "?",
+                        signal.id,
+                    )
+                    for c in signal.confluences:
+                        logger.info("    - %s", c)
+                else:
+                    logger.info(
+                        "%s: signal already sent for this %s candle (id=%s)",
+                        signal.symbol,
+                        settings.confluence_timeframe,
+                        signal.id,
+                    )
             else:
                 logger.info(_render_no_signal(signal))
 
-        triggered = [s for s in results if s.triggered]
-        logger.info("signals: %d/%d assets", len(triggered), len(results))
+        logger.info("new signals: %d/%d assets", new_signals, len(results))
     finally:
         db.close()
     return results
@@ -249,11 +271,10 @@ def _get_or_create_client(clients: dict[str, object], source: str, settings):
 
 
 def _render_no_signal(sig: Signal) -> str:
-    pos = f"{sig.pos_4h:.3f}" if sig.pos_4h is not None else "?"
     rsi = f"{sig.rsi_4h:.1f}" if sig.rsi_4h is not None else "?"
     direction = sig.direction or "?"
     ext = " (extended)" if sig.extension else ""
-    return f"{sig.symbol}: no signal (4h prev={direction} pos={pos} rsi={rsi}{ext})"
+    return f"{sig.symbol}: no signal (4h prev={direction} fibo {sig.fibo_4h or '?'} rsi={rsi}{ext})"
 
 
 def main(argv: list[str] | None = None) -> int:
