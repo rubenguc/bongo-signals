@@ -62,3 +62,5 @@ def test_shipped_assets_config_is_valid():
     qqq = next(a for a in assets if a.symbol == "QQQUSDT")
     assert qqq.source == "binance_futures"
     assert qqq.kind == "etf"
+    for symbol in ("BTCUSDT", "ETHUSDT", "DOGEUSDT"):
+        assert next(a for a in assets if a.symbol == symbol).source == "binance_futures"
