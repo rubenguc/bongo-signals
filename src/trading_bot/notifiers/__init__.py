@@ -1,5 +1,5 @@
-"""Notification channels (Telegram planned)."""
+"""Notification channels."""
 
-from .telegram import TelegramNotifier
+from .telegram import TelegramError, TelegramNotifier, format_signal
 
-__all__ = ["TelegramNotifier"]
+__all__ = ["TelegramError", "TelegramNotifier", "format_signal"]

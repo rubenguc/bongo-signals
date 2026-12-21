@@ -10,8 +10,8 @@ The ZigZag and Fibonacci math is ported 1:1 from the Pine Script at
 the RSI + divergence logic follows TradingView's built-in RSI indicator, so
 results can be validated against TradingView.
 
-> Roadmap (future features): Telegram signal delivery → Bitunix auto-trading.
-> The package structure already reserves space for them (`notifiers/`).
+> Roadmap: Bitunix auto-trading (future). Telegram signal delivery is
+> implemented — see [Telegram notifications](#telegram-notifications).
 
 ## Requirements
 
@@ -146,6 +146,37 @@ uv run trading-bot watch --interval-minutes 5
 Stop with `Ctrl-C`. `watch` accepts the same `--asset`, `--db`, `--config`
 options as `check`.
 
+## Telegram notifications
+
+Signals can be pushed to Telegram. Only **signals** are sent — the local logs
+keep printing both signals and "no signal" lines, but Telegram only receives a
+message when a new signal fires.
+
+1. Create a bot with [@BotFather](https://t.me/botfather) (`/newbot`) and copy
+   the token.
+2. Get the target chat id — message [@userinfobot](https://t.me/userinfobot)
+   for your own id, or use a group/channel id (negative for groups/channels).
+3. Add both to `.env`:
+
+   ```bash
+   TELEGRAM_BOT_TOKEN=123456:ABC...
+   TELEGRAM_CHAT_ID=123456789
+   ```
+
+Then run `check` / `watch` as usual. The message looks like:
+
+```
+🚨 SIGNAL SPYUSDT SHORT
+Score: 2
+4h fibo: [0.786,1]
+Confluences:
+  - 1h fibo [1,1.25]
+  - 1d fibo [1.5,1.618]
+```
+
+If `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` are unset, Telegram is disabled and
+the bot just logs locally.
+
 ## Indicators
 
 - **ZigZag** — rolling-period pivot detection ported from the Pine script
@@ -184,6 +215,8 @@ All settings come from environment variables or a `.env` file (see
 | `RSI_OVERBOUGHT` / `RSI_OVERSOLD` | `70` / `30` | confluence RSI levels |
 | `TRIGGER_RSI_SHORT` / `TRIGGER_RSI_LONG` | `65` / `35` | 4H trigger RSI |
 | `DIVERGENCE_ENABLED` | `true` | compute divergence |
+| `TELEGRAM_BOT_TOKEN` | *(unset)* | Telegram bot token |
+| `TELEGRAM_CHAT_ID` | *(unset)* | Telegram target chat id |
 
 ## Validating against TradingView
 
@@ -227,7 +260,7 @@ src/trading_bot/
 ├── report.py          # phase + fibo logging
 ├── io.py              # CSV load/save (ours + TradingView)
 ├── signals/strategy.py  # 4H trigger + 1H/1D confluence scoring
-├── notifiers/         # (future) Telegram
+├── notifiers/telegram.py  # Telegram signal alerts
 └── cli.py             # `trading-bot fetch|analyze|collect|check|watch`
 
 config/assets.yaml     # tracked assets (BTC, ETH, DOGE, QQQ, SPY)

@@ -19,6 +19,7 @@ from .exchange import get_client
 from .exchange.binance import BinanceClient, BinanceError
 from .io import load_klines_csv, save_klines_csv
 from .logsetup import setup_logging
+from .notifiers.telegram import TelegramError, TelegramNotifier, format_signal
 from .report import log_analysis, log_fibo
 from .signals.strategy import Signal, evaluate_strategy
 from .storage import Database
@@ -198,6 +199,9 @@ def _run_check(settings, args: argparse.Namespace) -> list[Signal] | None:
         clients: dict[str, object] = {}
         results: list[Signal] = []
         new_signals = 0
+        notifier = TelegramNotifier(
+            settings.telegram_bot_token or "", settings.telegram_chat_id or ""
+        )
         for asset in assets:
             client = _get_or_create_client(clients, asset.source, settings)
             snapshots = collect_asset(asset, settings, db, client, quiet=True)
@@ -224,6 +228,7 @@ def _run_check(settings, args: argparse.Namespace) -> list[Signal] | None:
                     )
                     for c in signal.confluences:
                         logger.info("    - %s", c)
+                    _notify(notifier, signal)
                 else:
                     logger.info(
                         "%s: signal already sent for this %s candle (id=%s)",
@@ -275,6 +280,16 @@ def _render_no_signal(sig: Signal) -> str:
     direction = sig.direction or "?"
     ext = " (extended)" if sig.extension else ""
     return f"{sig.symbol}: no signal (4h prev={direction} fibo {sig.fibo_4h or '?'} rsi={rsi}{ext})"
+
+
+def _notify(notifier: TelegramNotifier, signal: Signal) -> None:
+    if not notifier.enabled:
+        return
+    try:
+        notifier.send(format_signal(signal))
+        logger.info("telegram: sent %s", signal.symbol)
+    except TelegramError as exc:
+        logger.error("telegram send failed for %s: %s", signal.symbol, exc)
 
 
 def main(argv: list[str] | None = None) -> int:

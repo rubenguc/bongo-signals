@@ -61,6 +61,10 @@ class Settings(BaseSettings):
     trigger_rsi_short: float = 65.0
     trigger_rsi_long: float = 35.0
 
+    # Telegram (only signals are sent)
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+
 
 def get_settings() -> Settings:
     """Return a fresh Settings instance (reads env / .env)."""
