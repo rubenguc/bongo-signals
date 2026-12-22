@@ -43,15 +43,16 @@ def test_format_signal():
     class S:
         symbol = "SPYUSDT"
         direction = "SHORT"
-        score = 2
+        score = 3
         fibo_4h = "[0.786,1]"
         id = "abc123"
-        confluences = ["1h fibo [1,1.25]", "1d fibo [1.5,1.618]"]
+        confluences = ["4h fibo [0.786,1]", "1h fibo [1,1.25]", "1d fibo [1.5,1.618]"]
 
     msg = format_signal(S())
-    assert "SIGNAL SPYUSDT SHORT" in msg
-    assert "Score: 2" in msg
-    assert "4h fibo: [0.786,1]" in msg
+    assert "🚨 SPYUSDT SHORT" in msg
+    assert "SIGNAL" not in msg  # the word "SIGNAL" is not part of the message
+    assert "Score: 3" in msg
+    assert "4h fibo [0.786,1]" in msg  # 4h fibo listed as a confluence
     assert "1h fibo [1,1.25]" in msg
     assert "1d fibo [1.5,1.618]" in msg
     # the internal dedupe id is not exposed to Telegram

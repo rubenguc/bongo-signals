@@ -147,6 +147,11 @@ def _collect_confluences(
     out: list[str] = []
     if ratios is None:
         ratios = _fibo_ratios(settings)
+    # The trigger timeframe's fibo band is also counted as a confluence.
+    trigger_tf = settings.confluence_timeframe
+    trigger_snap = snapshots.get(trigger_tf)
+    if trigger_snap is not None and trigger_snap.price_position is not None:
+        out.append(f"{trigger_tf} fibo {_fibo_band(trigger_snap.price_position, ratios)}")
     for tf in CONFLUENCE_TIMEFRAMES:
         snap = snapshots.get(tf)
         if snap is None:

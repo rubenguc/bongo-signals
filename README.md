@@ -110,9 +110,10 @@ Refreshes every asset × timeframe, then evaluates the strategy per asset:
   - **Extension**: when the 4H position passes 100% (> 1.0), the fibo condition
     is replaced by the bands `[1.50, 1.618]` and `[2.50, 2.618]` (RSI still
     applies)
-- **Confluences (+1 each)** — on **1H** and **1D**:
+- **Confluences (+1 each)** — the 4H trigger fibo band, plus on **1H** and **1D**:
   - RSI ≥ 70 or ≤ 30
   - price position past 0.5 fibo
+  - (the 4H fibo band itself counts as a confluence)
 
 A signal is emitted only when the trigger holds **and** at least one confluence
 is present, listing each confluence and the score. Each signal is **deduplicated
@@ -120,11 +121,13 @@ per 4H candle** via a deterministic id (hash of symbol + timeframe + candle open
 time + direction), so the same setup isn't re-sent on every check:
 
 ```
-[SIGNAL] SPYUSDT SHORT | score=2 | 4h fibo [0.786,1] | id=a3b1934e834c
-    - 1h fibo [1,1.25]
-    - 1d fibo [1.5,1.618]
+[SIGNAL] BTCUSDT SHORT | score=4 | 4h fibo [0.618,0.786] | id=9d56704d66ca
+    - 4h fibo [0.618,0.786]
+    - 1h RSI 73.5 (OB)
+    - 1h fibo [1.25,1.5]
+    - 1d fibo [3,3.25]
 BTCUSDT: no signal (4h prev=SHORT fibo [0,0.382] rsi=39.4)
-SPYUSDT: signal already sent for this 4h candle (id=a3b1934e834c)
+BTCUSDT: signal already sent for this 4h candle (id=9d56704d66ca)
 new signals: 1/5 assets
 ```
 
@@ -166,12 +169,13 @@ message when a new signal fires.
 Then run `check` / `watch` as usual. The message looks like:
 
 ```
-🚨 SIGNAL SPYUSDT SHORT
-Score: 2
-4h fibo: [0.786,1]
+🚨 BTCUSDT SHORT
+Score: 4
 Confluences:
-  - 1h fibo [1,1.25]
-  - 1d fibo [1.5,1.618]
+  - 4h fibo [0.618,0.786]
+  - 1h RSI 73.5 (OB)
+  - 1h fibo [1.25,1.5]
+  - 1d fibo [3,3.25]
 ```
 
 If `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` are unset, Telegram is disabled and

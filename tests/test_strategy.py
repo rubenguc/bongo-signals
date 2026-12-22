@@ -33,7 +33,8 @@ def test_short_signal_with_confluence():
     sig = evaluate_strategy(snaps, Settings())
     assert sig.direction == "SHORT"
     assert sig.triggered is True
-    assert sig.score == 1  # only 1h RSI OB
+    assert sig.score == 2  # 4h fibo band + 1h RSI OB
+    assert "4h fibo [0.5,0.618]" in sig.confluences
 
 
 def test_long_signal_with_confluences():
@@ -45,7 +46,7 @@ def test_long_signal_with_confluences():
     sig = evaluate_strategy(snaps, Settings())
     assert sig.direction == "LONG"
     assert sig.triggered is True
-    assert sig.score == 2  # 1h RSI OS + 1d fibo past 0.5
+    assert sig.score == 3  # 4h fibo + 1h RSI OS + 1d fibo past 0.5
 
 
 def test_no_trigger_when_rsi_not_extreme():
@@ -110,15 +111,17 @@ def test_make_signal_id_is_deterministic_and_unique_per_candle():
     assert len(a) == 12
 
 
-def test_trigger_without_confluence_not_signalled():
+def test_trigger_alone_counts_4h_fibo_confluence():
+    # trigger holds; 1h/1d have no confluences, but the 4h fibo band counts as one
     snaps = {
         "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
         "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0),
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.triggered is False
-    assert sig.score == 0
+    assert sig.triggered is True
+    assert sig.score == 1
+    assert sig.confluences == ["4h fibo [0.5,0.618]"]
 
 
 def test_all_confluences_counted():
@@ -129,7 +132,7 @@ def test_all_confluences_counted():
     }
     sig = evaluate_strategy(snaps, Settings())
     assert sig.triggered is True
-    assert sig.score == 4
+    assert sig.score == 5  # 4h fibo + 1h RSI + 1h fibo + 1d RSI + 1d fibo
 
 
 def test_fibo_confluence_reports_range_not_position():
@@ -139,6 +142,7 @@ def test_fibo_confluence_reports_range_not_position():
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.60, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
+    assert "4h fibo [0.5,0.618]" in sig.confluences
     assert "1h fibo [1.25,1.5]" in sig.confluences
     assert "1d fibo [0.5,0.618]" in sig.confluences
     # the raw position value is not shown

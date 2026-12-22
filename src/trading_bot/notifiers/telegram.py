@@ -42,9 +42,8 @@ class TelegramNotifier:
 def format_signal(signal) -> str:
     """Format a Signal into a human-readable Telegram message (plain text)."""
     lines = [
-        f"\U0001f6a8 SIGNAL {signal.symbol} {signal.direction}",
+        f"\U0001f6a8 {signal.symbol} {signal.direction}",
         f"Score: {signal.score}",
-        f"4h fibo: {signal.fibo_4h or '?'}",
         "Confluences:",
     ]
     lines += [f"  - {c}" for c in signal.confluences]
