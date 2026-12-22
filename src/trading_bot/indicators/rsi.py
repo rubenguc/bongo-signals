@@ -1,128 +1,105 @@
-"""Relative Strength Index (Wilder) + regular divergence, ported from TradingView.
+"""Wilder RSI + regular divergence, ported from TradingView's RSI indicator.
 
 Core Pine RSI:
-    change = ta.change(source)          # source - source[1]
+    change = ta.change(source)
     up     = ta.rma(max(change, 0), length)
     down   = ta.rma(-min(change, 0), length)
     rsi    = down == 0 ? 100 : up == 0 ? 0 : 100 - (100 / (1 + up / down))
 
 `ta.rma` is Wilder's smoothing: the first value is the simple mean of the first
-`length` values, then `rma[i] = rma[i-1] + (x[i] - rma[i-1]) / length`.
+`length` values, then `rma[i] = rma[i-1] + (x[i] - rma[i-1]) / length`
+(SMA-seeded to match TradingView exactly).
 
-Divergence (regular bull/bear) matches the Pine logic: pivot highs/lows in RSI
-with a lookback window, compared against price pivots. A pivot must be
-`range_lower`..`range_upper` bars from the previous one. The signal fires at the
-confirmation bar (`lookback_right` bars after the pivot).
+Regular divergence: RSI pivot highs/lows (lookback 5/5, gap 5-60 bars) compared
+against price pivots. Fires at the confirmation bar (`lookback_right` after the
+pivot). Pure Python (no pandas/numpy).
 """
 
 from __future__ import annotations
 
-import numpy as np
-import pandas as pd
 
-
-def rsi(close, length: int = 14) -> pd.Series:
-    """Wilder RSI (SMA-seeded, matching TradingView).
-
-    Returns a Series aligned to `close`; the first `length` bars are NaN.
-    """
+def rsi(close: list[float], length: int = 14) -> list[float]:
+    """Wilder RSI. Returns a list aligned to `close`; first `length` values are NaN."""
     if length < 1:
         raise ValueError("length must be >= 1")
-    close = pd.Series(close, dtype=float).reset_index(drop=True)
+    n = len(close)
+    deltas = [close[i] - close[i - 1] for i in range(1, n)]
+    gains = [max(d, 0.0) for d in deltas]
+    losses = [max(-d, 0.0) for d in deltas]
 
-    delta = close.diff().dropna().reset_index(drop=True)  # close[0] has no change
-    gain = delta.clip(lower=0.0)
-    loss = -delta.clip(upper=0.0)
+    avg_gain = _wilder_rma(gains, length)
+    avg_loss = _wilder_rma(losses, length)
 
-    avg_gain = _wilder_rma(gain.to_numpy(), length)
-    avg_loss = _wilder_rma(loss.to_numpy(), length)
+    out: list[float] = []
+    for i in range(len(deltas)):
+        ag, al = avg_gain[i], avg_loss[i]
+        if ag is None or al is None:
+            out.append(float("nan"))
+        elif al == 0.0:
+            out.append(100.0)
+        elif ag == 0.0:
+            out.append(0.0)
+        else:
+            out.append(100.0 - 100.0 / (1.0 + ag / al))
 
-    with np.errstate(divide="ignore", invalid="ignore"):
-        rs = avg_gain / avg_loss
-        out = 100.0 - 100.0 / (1.0 + rs)
-
-    # Pine edge cases: down == 0 -> 100 ; up == 0 (and down != 0) -> 0
-    out = np.where(
-        avg_loss == 0.0,
-        100.0,
-        np.where((avg_loss != 0.0) & (avg_gain == 0.0), 0.0, out),
-    )
-
-    # prepend the leading NaN (close[0] has no change)
-    values = np.concatenate([[np.nan], out])
-    return pd.Series(values, index=close.index, name="rsi")
+    return [float("nan")] + out  # leading NaN (close[0] has no change)
 
 
-def _wilder_rma(x: np.ndarray, length: int) -> np.ndarray:
-    """Wilder's smoothing (RMA): SMA seed, then `rma[i] = rma[i-1] + (x[i]-rma[i-1])/length`."""
+def _wilder_rma(x: list[float], length: int) -> list[float | None]:
+    """Wilder smoothing: SMA seed for the first `length`, then RMA recurrence."""
     n = len(x)
-    out = np.full(n, np.nan)
+    out: list[float | None] = [None] * n
     if n < length:
         return out
-    out[length - 1] = x[:length].mean()
+    out[length - 1] = sum(x[:length]) / length
     for i in range(length, n):
-        out[i] = out[i - 1] + (x[i] - out[i - 1]) / length
+        out[i] = out[i - 1] + (x[i] - out[i - 1]) / length  # type: ignore[operator]
     return out
 
 
 def detect_divergence(
-    rsi_series,
-    high,
-    low,
+    rsi_series: list[float],
+    high: list[float],
+    low: list[float],
     lookback_left: int = 5,
     lookback_right: int = 5,
     range_lower: int = 5,
     range_upper: int = 60,
-) -> pd.DataFrame:
-    """Detect regular bullish/bearish divergence.
+) -> str | None:
+    """Return the divergence state at the latest bar: 'bull', 'bear', or None."""
+    n = len(rsi_series)
+    bull = [False] * n
+    bear = [False] * n
 
-    Returns a DataFrame with boolean columns `bull` and `bear`, aligned to bars.
+    pl = _pivot_indices(rsi_series, lookback_left, lookback_right, "low")
+    ph = _pivot_indices(rsi_series, lookback_left, lookback_right, "high")
 
-    - Regular bullish: price makes a lower low while RSI makes a higher low.
-    - Regular bearish: price makes a higher high while RSI makes a lower high.
-    """
-    rsi_s = pd.Series(rsi_series, dtype=float).reset_index(drop=True)
-    high_s = pd.Series(high, dtype=float).reset_index(drop=True)
-    low_s = pd.Series(low, dtype=float).reset_index(drop=True)
-    n = len(rsi_s)
-
-    bull = np.zeros(n, dtype=bool)
-    bear = np.zeros(n, dtype=bool)
-
-    pivot_lows = _pivot_indices(rsi_s, lookback_left, lookback_right, "low")
-    pivot_highs = _pivot_indices(rsi_s, lookback_left, lookback_right, "high")
-
-    for k in range(1, len(pivot_lows)):
-        prev, cur = pivot_lows[k - 1], pivot_lows[k]
-        if range_lower <= (cur - prev) <= range_upper:
-            if low_s[cur] < low_s[prev] and rsi_s[cur] > rsi_s[prev]:
+    for k in range(1, len(pl)):
+        prev, cur = pl[k - 1], pl[k]
+        if range_lower <= cur - prev <= range_upper:
+            if low[cur] < low[prev] and rsi_series[cur] > rsi_series[prev]:
                 bull[cur + lookback_right] = True
 
-    for k in range(1, len(pivot_highs)):
-        prev, cur = pivot_highs[k - 1], pivot_highs[k]
-        if range_lower <= (cur - prev) <= range_upper:
-            if high_s[cur] > high_s[prev] and rsi_s[cur] < rsi_s[prev]:
+    for k in range(1, len(ph)):
+        prev, cur = ph[k - 1], ph[k]
+        if range_lower <= cur - prev <= range_upper:
+            if high[cur] > high[prev] and rsi_series[cur] < rsi_series[prev]:
                 bear[cur + lookback_right] = True
 
-    return pd.DataFrame({"bull": bull, "bear": bear})
-
-
-def latest_divergence(rsi_series, high, low, **kwargs) -> str | None:
-    """Return the divergence state at the latest bar: 'bull', 'bear', or None."""
-    div = detect_divergence(rsi_series, high, low, **kwargs)
-    if div["bull"].iloc[-1]:
+    if bull[-1]:
         return "bull"
-    if div["bear"].iloc[-1]:
+    if bear[-1]:
         return "bear"
     return None
 
 
-def _pivot_indices(series: pd.Series, left: int, right: int, kind: str) -> list[int]:
-    """Return bar indices of pivot lows/highs (confirmed with `right` bars lag)."""
-    window = left + right + 1
-    if kind == "low":
-        roll = series.rolling(window, center=True, min_periods=window).min()
-    else:
-        roll = series.rolling(window, center=True, min_periods=window).max()
-    is_pivot = (series == roll).fillna(False)
-    return list(np.flatnonzero(is_pivot.to_numpy()))
+def _pivot_indices(values: list[float], left: int, right: int, kind: str) -> list[int]:
+    n = len(values)
+    idx: list[int] = []
+    for i in range(left, n - right):
+        window = values[i - left : i + right + 1]
+        v = values[i]
+        is_pivot = (v == min(window)) if kind == "low" else (v == max(window))
+        if is_pivot:
+            idx.append(i)
+    return idx

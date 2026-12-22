@@ -1,0 +1,8 @@
+{
+  "name": "trading-bot",
+  "private": true,
+  "description": "Cloudflare Python Worker for the trading-bot signal strategy",
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}

@@ -1,27 +1,21 @@
-"""Tests for the refined confluence strategy (4H trigger + 1H/1D confluence)."""
+"""Tests for the strategy: 4H trigger + 1H/1D confluence scoring (dict snapshots)."""
 
 from trading_bot.config import Settings
-from trading_bot.engine import Snapshot
-from trading_bot.signals.strategy import evaluate_strategy, make_signal_id
+from trading_bot.strategy import evaluate_strategy, make_signal_id
+
+CANDLE = 1700000000000
 
 
 def _snap(symbol, tf, start, end, pos, rsi):
-    return Snapshot(
-        symbol=symbol,
-        interval=tf,
-        captured_at=1,
-        phase_direction=None,
-        prev_phase_start_price=start,
-        prev_phase_start_time=None,
-        prev_phase_end_price=end,
-        prev_phase_end_time=None,
-        current_price=None,
-        price_position=pos,
-        fibo_levels=[],
-        pivots=[],
-        rsi=rsi,
-        rsi_divergence=None,
-    )
+    return {
+        "symbol": symbol,
+        "interval": tf,
+        "price_position": pos,
+        "rsi": rsi,
+        "prev_phase_start_price": start,
+        "prev_phase_end_price": end,
+        "candle_time": CANDLE,
+    }
 
 
 def test_short_signal_with_confluence():
@@ -31,10 +25,10 @@ def test_short_signal_with_confluence():
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.direction == "SHORT"
-    assert sig.triggered is True
-    assert sig.score == 2  # 4h fibo band + 1h RSI OB
-    assert "4h fibo [0.5,0.618]" in sig.confluences
+    assert sig["direction"] == "SHORT"
+    assert sig["triggered"] is True
+    assert sig["score"] == 2  # 4h fibo band + 1h RSI OB
+    assert "4h fibo [0.5,0.618]" in sig["confluences"]
 
 
 def test_long_signal_with_confluences():
@@ -44,9 +38,9 @@ def test_long_signal_with_confluences():
         "1d": _snap("BTCUSDT", "1d", start=80.0, end=100.0, pos=0.8, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.direction == "LONG"
-    assert sig.triggered is True
-    assert sig.score == 3  # 4h fibo + 1h RSI OS + 1d fibo past 0.5
+    assert sig["direction"] == "LONG"
+    assert sig["triggered"] is True
+    assert sig["score"] == 3  # 4h fibo + 1h RSI OS + 1d fibo past 0.5
 
 
 def test_no_trigger_when_rsi_not_extreme():
@@ -56,7 +50,7 @@ def test_no_trigger_when_rsi_not_extreme():
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.6, rsi=72.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.triggered is False
+    assert sig["triggered"] is False
 
 
 def test_long_trigger_requires_position_below_half():
@@ -67,8 +61,8 @@ def test_long_trigger_requires_position_below_half():
         "1d": _snap("BTCUSDT", "1d", start=80.0, end=100.0, pos=0.8, rsi=28.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.direction == "LONG"
-    assert sig.triggered is False
+    assert sig["direction"] == "LONG"
+    assert sig["triggered"] is False
 
 
 def test_extension_band_trigger():
@@ -78,8 +72,9 @@ def test_extension_band_trigger():
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.extension is True
-    assert sig.triggered is True  # 1h RSI OB
+    assert sig["extension"] is True
+    assert sig["triggered"] is True
+    assert "4h fibo [1.5,1.618]" in sig["confluences"]
 
 
 def test_extension_out_of_band_no_trigger():
@@ -89,15 +84,53 @@ def test_extension_out_of_band_no_trigger():
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.extension is True
-    assert sig.triggered is False
+    assert sig["extension"] is True
+    assert sig["triggered"] is False
 
 
 def test_flat_phase_no_direction():
     snaps = {"4h": _snap("BTCUSDT", "4h", start=100.0, end=100.0, pos=0.5, rsi=70.0)}
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.direction is None
-    assert sig.triggered is False
+    assert sig["direction"] is None
+    assert sig["triggered"] is False
+
+
+def test_trigger_alone_counts_4h_fibo_confluence():
+    # trigger holds; 1h/1d have no confluences, but the 4h fibo band counts as one
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig["triggered"] is True
+    assert sig["score"] == 1
+    assert sig["confluences"] == ["4h fibo [0.5,0.618]"]
+
+
+def test_all_confluences_counted():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.6, rsi=72.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.6, rsi=28.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert sig["triggered"] is True
+    assert sig["score"] == 5  # 4h fibo + 1h RSI + 1h fibo + 1d RSI + 1d fibo
+
+
+def test_fibo_confluence_reports_range_not_position():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=1.40, rsi=50.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.60, rsi=50.0),
+    }
+    sig = evaluate_strategy(snaps, Settings())
+    assert "4h fibo [0.5,0.618]" in sig["confluences"]
+    assert "1h fibo [1.25,1.5]" in sig["confluences"]
+    assert "1d fibo [0.5,0.618]" in sig["confluences"]
+    # the raw position value is not shown
+    assert all("1.40" not in c and "0.60" not in c for c in sig["confluences"])
 
 
 def test_make_signal_id_is_deterministic_and_unique_per_candle():
@@ -111,39 +144,11 @@ def test_make_signal_id_is_deterministic_and_unique_per_candle():
     assert len(a) == 12
 
 
-def test_trigger_alone_counts_4h_fibo_confluence():
-    # trigger holds; 1h/1d have no confluences, but the 4h fibo band counts as one
+def test_signal_id_set_when_triggered():
     snaps = {
         "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
         "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0),
         "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
     }
     sig = evaluate_strategy(snaps, Settings())
-    assert sig.triggered is True
-    assert sig.score == 1
-    assert sig.confluences == ["4h fibo [0.5,0.618]"]
-
-
-def test_all_confluences_counted():
-    snaps = {
-        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
-        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.6, rsi=72.0),
-        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.6, rsi=28.0),
-    }
-    sig = evaluate_strategy(snaps, Settings())
-    assert sig.triggered is True
-    assert sig.score == 5  # 4h fibo + 1h RSI + 1h fibo + 1d RSI + 1d fibo
-
-
-def test_fibo_confluence_reports_range_not_position():
-    snaps = {
-        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
-        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=1.40, rsi=50.0),
-        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.60, rsi=50.0),
-    }
-    sig = evaluate_strategy(snaps, Settings())
-    assert "4h fibo [0.5,0.618]" in sig.confluences
-    assert "1h fibo [1.25,1.5]" in sig.confluences
-    assert "1d fibo [0.5,0.618]" in sig.confluences
-    # the raw position value is not shown
-    assert all("1.40" not in c and "0.60" not in c for c in sig.confluences)
+    assert sig["id"] == make_signal_id("BTCUSDT", "4h", CANDLE, "SHORT")

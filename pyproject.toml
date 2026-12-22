@@ -1,22 +1,16 @@
 [project]
 name = "trading-bot"
-version = "0.1.0"
-description = "BTC trading bot: ZigZag + Fibonacci analysis engine on Binance data (Telegram signals and Bitunix auto-trading planned)."
+version = "0.2.0"
+description = "Cloudflare Python Worker trading bot: ZigZag + Fibonacci + RSI signal strategy."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
-    "httpx>=0.27",
-    "pandas>=2.2",
-    "pydantic>=2.7",
-    "pydantic-settings>=2.3",
-    "pyyaml>=6.0",
+    "workers-py>=1.9",
 ]
-
-[project.scripts]
-trading-bot = "trading_bot.cli:main"
 
 [dependency-groups]
 dev = [
+    "workers-runtime-sdk",
     "pytest>=8.2",
     "ruff>=0.5",
 ]
@@ -30,7 +24,7 @@ packages = ["src/trading_bot"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
