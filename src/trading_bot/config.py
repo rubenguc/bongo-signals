@@ -76,4 +76,28 @@ ASSETS = [
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
+    {
+        "symbol": "XAUTUSDT",
+        "name": "Gold (XAUT)",
+        "kind": "commodity",
+        "source": "binance_futures",
+        "timeframes": ["1h", "4h", "1d"],
+        "price_precision": 2,
+    },
+    {
+        "symbol": "XAGUSDT",
+        "name": "Silver (XAG)",
+        "kind": "commodity",
+        "source": "binance_futures",
+        "timeframes": ["1h", "4h", "1d"],
+        "price_precision": 4,
+    },
+    {
+        "symbol": "CLUSDT",
+        "name": "Crude Oil (CL)",
+        "kind": "commodity",
+        "source": "binance_futures",
+        "timeframes": ["1h", "4h", "1d"],
+        "price_precision": 5,
+    },
 ]

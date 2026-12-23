@@ -1,10 +1,11 @@
 # trading-bot
 
 A **Cloudflare Python Worker** trading bot built around a **ZigZag + Fibonacci +
-RSI** strategy. It tracks crypto perpetuals (BTC, ETH, DOGE) and equity index
-perps (QQQ = Nasdaq 100, SPY = S&P 500) across **1h / 4h / 1d** in **D1**
-(SQLite), evaluates a 4H trigger plus 1H/1D confluence scoring on a Cron Trigger
-every 40 minutes, and pushes new signals to Telegram.
+RSI** strategy. It tracks crypto perpetuals (BTC, ETH, DOGE), equity index perps
+(QQQ = Nasdaq 100, SPY = S&P 500) and commodities (XAUT = gold, XAG = silver,
+CL = crude oil) across **1h / 4h / 1d** in **D1** (SQLite), evaluates a 4H
+trigger plus 1H/1D confluence scoring on a Cron Trigger every 40 minutes, and
+pushes new signals to Telegram.
 
 Single pure-Python core (`src/trading_bot/`) used by the Worker — no pandas,
 numpy, or duplicate implementations.
