@@ -34,13 +34,14 @@ class Settings:
     enable_ext_618: bool = True
 
 
-# Add coins here. All tracked assets are Binance USDⓈ-M futures (`fapi`).
+# Add coins here. All tracked assets are USDT-margined perpetual futures; market.py
+# fetches them from Bitget (primary, Cloudflare-hosted) with Bybit/OKX/Binance fallbacks.
 ASSETS = [
     {
         "symbol": "BTCUSDT",
         "name": "Bitcoin",
         "kind": "crypto",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
@@ -48,7 +49,7 @@ ASSETS = [
         "symbol": "ETHUSDT",
         "name": "Ethereum",
         "kind": "crypto",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
@@ -56,7 +57,7 @@ ASSETS = [
         "symbol": "DOGEUSDT",
         "name": "Dogecoin",
         "kind": "crypto",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 5,
     },
@@ -64,7 +65,7 @@ ASSETS = [
         "symbol": "QQQUSDT",
         "name": "Nasdaq 100 (QQQ)",
         "kind": "etf",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
@@ -72,7 +73,7 @@ ASSETS = [
         "symbol": "SPYUSDT",
         "name": "S&P 500 (SPY)",
         "kind": "etf",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
@@ -80,7 +81,7 @@ ASSETS = [
         "symbol": "XAUTUSDT",
         "name": "Gold (XAUT)",
         "kind": "commodity",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 2,
     },
@@ -88,7 +89,7 @@ ASSETS = [
         "symbol": "XAGUSDT",
         "name": "Silver (XAG)",
         "kind": "commodity",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 4,
     },
@@ -96,7 +97,7 @@ ASSETS = [
         "symbol": "CLUSDT",
         "name": "Crude Oil (CL)",
         "kind": "commodity",
-        "source": "binance_futures",
+        "source": "bitget_futures",
         "timeframes": ["1h", "4h", "1d"],
         "price_precision": 5,
     },

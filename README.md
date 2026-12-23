@@ -22,7 +22,7 @@ numpy, or duplicate implementations.
 │   ├── indicators/          # zigzag.py, fibo.py, rsi.py (+ divergence)
 │   ├── compute.py           # per-timeframe snapshot builder
 │   ├── strategy.py          # 4H trigger + 1H/1D confluence scoring
-│   ├── binance.py           # Binance USD-M futures via Workers fetch
+│   ├── market.py            # futures OHLCV via Workers fetch (Bitget + fallbacks)
 │   ├── storage.py           # D1 (SQLite) persistence, latest-only
 │   └── telegram.py          # Telegram alerts via Workers fetch
 ├── tests/                   # pytest for the core
@@ -62,7 +62,8 @@ curl "http://127.0.0.1:8787/cdn-cgi/local/scheduled?cron=*/40+*+*+*+*"
 curl http://127.0.0.1:8787/dev/telegram-test
 ```
 
-The tick fetches Binance USDⓈ-M klines for every asset × timeframe, computes
+The tick fetches USDT-margined futures klines for every asset × timeframe
+(Bitget primary; Bybit/OKX/Binance fallbacks), computes
 ZigZag / Fibonacci / RSI and the snapshot, stores the latest snapshot in local
 D1, evaluates the strategy, dedupes signals per 4H candle, and (if secrets are
 set) sends new signals to Telegram.
@@ -120,7 +121,7 @@ table, so it isn't re-sent on every tick.
 Edit [`src/bongo_signals/config.py`](src/bongo_signals/config.py):
 
 - `ASSETS` — the tracked symbols (symbol, name, kind, source, timeframes,
-  price_precision). All current assets use Binance USDⓈ-M futures.
+  price_precision). All current assets use USDT-margined perpetual futures.
 - `Settings` — ZigZag period (25), RSI length / levels, 4H trigger thresholds,
   confluence timeframe, fibo extension toggles.
 

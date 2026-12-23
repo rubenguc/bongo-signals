@@ -6,9 +6,9 @@ from urllib.parse import parse_qs, urlparse
 
 from workers import Response, WorkerEntrypoint
 
-from src.bongo_signals.binance import fetch_klines
 from src.bongo_signals.compute import compute_snapshot
 from src.bongo_signals.config import ASSETS, Settings
+from src.bongo_signals.market import fetch_klines
 from src.bongo_signals.storage import D1Store
 from src.bongo_signals.strategy import evaluate_strategy, fibo_ratios, format_analysis
 from src.bongo_signals.telegram import format_signal, send_telegram
