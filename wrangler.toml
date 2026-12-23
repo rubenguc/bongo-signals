@@ -9,6 +9,15 @@ compatibility_flags = ["python_workers"]
 [triggers]
 crons = ["*/40 * * * *"]
 
+# Route fetch() (including the tick dispatched from scheduled()) through a placed
+# data center where market data providers are reachable.
+[placement]
+region = "aws:sa-east-1"
+
+[[services]]
+binding = "SELF"
+service = "bongo-signals"
+
 # D1 database for bongo-signals.
 [[d1_databases]]
 binding = "DB"

@@ -8,6 +8,8 @@ promoted for the rest of the isolate's life to avoid wasting subrequests.
 
 from __future__ import annotations
 
+import time
+
 BITGET_URL = "https://api.bitget.com/api/v2/mix/market/candles"
 BITGET_HISTORY_URL = "https://api.bitget.com/api/v2/mix/market/history-candles"
 BYBIT_URL = "https://api.bybit.com/v5/market/kline"
@@ -25,6 +27,10 @@ OKX_MAX_LIMIT = 300
 
 PROVIDERS = ("bitget", "bybit", "okx", "binance")
 _provider_order = list(PROVIDERS)
+# After a failure, skip a provider for a while so one bad tick cannot burn the
+# 50-subrequest free-tier limit retrying a blocked exchange for every timeframe.
+PROVIDER_COOLDOWN_S = 300
+_down_until: dict[str, float] = {}
 
 
 def _okx_inst_id(symbol: str) -> str:
@@ -119,15 +125,22 @@ _FETCHERS = {
 async def fetch_klines_with(fetch, symbol: str, interval: str, limit: int = 500) -> list[dict]:
     """Fetch OHLCV bars trying providers in the current preferred order."""
     errors = []
+    now = time.time()
     for name in list(_provider_order):
+        if _down_until.get(name, 0) > now:
+            errors.append(f"{name}: cooling down")
+            continue
         try:
             bars = await _FETCHERS[name](fetch, symbol, interval, limit)
         except Exception as exc:  # noqa: BLE001
+            _down_until[name] = now + PROVIDER_COOLDOWN_S
             errors.append(f"{name}: {exc}")
             continue
         if not bars:
+            _down_until[name] = now + PROVIDER_COOLDOWN_S
             errors.append(f"{name}: empty response")
             continue
+        _down_until.pop(name, None)
         if name != _provider_order[0]:
             print(f"market data fallback: {_provider_order[0]} failed, using {name}")
             _provider_order.remove(name)

@@ -24,9 +24,13 @@ class FakeResponse:
 @pytest.fixture(autouse=True)
 def _reset_order():
     saved = list(market._provider_order)
+    saved_down = dict(market._down_until)
     market._provider_order[:] = list(market.PROVIDERS)
+    market._down_until.clear()
     yield
     market._provider_order[:] = saved
+    market._down_until.clear()
+    market._down_until.update(saved_down)
 
 
 def _row(ts, close):
@@ -98,3 +102,20 @@ def test_all_providers_fail_raises():
 
     with pytest.raises(RuntimeError, match="all market data providers failed"):
         asyncio.run(fetch_klines_with(fake_fetch, "BTCUSDT", "1h", 2))
+
+
+def test_failed_providers_are_cooled_down():
+    calls = []
+
+    async def fake_fetch(url):
+        calls.append(url)
+        return FakeResponse("blocked", status=403)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(fetch_klines_with(fake_fetch, "BTCUSDT", "1h", 2))
+    assert len(calls) == len(market.PROVIDERS)
+
+    calls.clear()
+    with pytest.raises(RuntimeError):
+        asyncio.run(fetch_klines_with(fake_fetch, "BTCUSDT", "4h", 2))
+    assert calls == []
