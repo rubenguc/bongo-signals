@@ -9,12 +9,11 @@ compatibility_flags = ["python_workers"]
 [triggers]
 crons = ["*/40 * * * *"]
 
-# D1 database. For local dev a dummy UUID works; for deployment replace
-# `database_id` with the id from: `wrangler d1 create bongo-signals-db`.
+# D1 database for bongo-signals.
 [[d1_databases]]
 binding = "DB"
 database_name = "bongo-signals-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "b3021c57-5499-45d2-b2ef-4e97d5e25d5c"
 migrations_dir = "migrations"
 
 # Secrets: set with `wrangler secret put TELEGRAM_BOT_TOKEN` and
