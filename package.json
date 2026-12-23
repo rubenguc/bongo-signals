@@ -2,6 +2,7 @@
   "name": "bongo-signals",
   "private": true,
   "description": "Cloudflare Python Worker signal bot: ZigZag + Fibonacci + RSI strategy",
+  "packageManager": "pnpm@12.30.1",
   "devDependencies": {
     "wrangler": "^4.176.0"
   }
