@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hmac
-import json
 from urllib.parse import parse_qs, urlparse
 
 from workers import Response, WorkerEntrypoint
@@ -17,16 +16,6 @@ from src.bongo_signals.telegram import format_signal, send_telegram
 
 _DEV_HOSTS = ("localhost", "127.0.0.1", "::1")
 
-_PROBE_TARGETS = {
-    "bybit": "https://api.bybit.com/v5/market/time",
-    "bitget": "https://api.bitget.com/api/v2/public/time",
-    "okx": "https://www.okx.com/api/v5/public/time",
-    "binance_fapi": "https://fapi.binance.com/fapi/v1/ping",
-    "coinbase": "https://api.coinbase.com/v2/time",
-    "kraken": "https://api.kraken.com/0/public/Time",
-    "yahoo": "https://query1.finance.yahoo.com/v8/finance/chart/QQQ?interval=1d&range=5d",
-}
-
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
@@ -35,8 +24,6 @@ class Default(WorkerEntrypoint):
             return await self._internal_tick(request)
         if path == "/dev/telegram-test":
             return await self._dev_telegram_test(request.url)
-        if path == "/dev/market-probe":
-            return await self._market_probe()
         return Response("bongo-signals worker ok\n")
 
     async def _internal_tick(self, request):
@@ -52,20 +39,6 @@ class Default(WorkerEntrypoint):
             return Response("not found\n", status=404)
         await self._run_tick()
         return Response("tick ok\n")
-
-    async def _market_probe(self):
-        """Temporary diagnostic: provider reachability from the placed data center."""
-        from workers import fetch
-
-        results = {}
-        for name, target in _PROBE_TARGETS.items():
-            try:
-                resp = await fetch(target)
-                body = (await resp.text())[:120].replace("\n", " ")
-                results[name] = f"{resp.status} {body}"
-            except Exception as exc:  # noqa: BLE001
-                results[name] = f"ERR {exc}"
-        return Response(json.dumps(results) + "\n")
 
     async def _dev_telegram_test(self, url: str):
         """Dev-only Telegram test (local `wrangler dev` hostnames only)."""

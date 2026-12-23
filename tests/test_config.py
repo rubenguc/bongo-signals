@@ -25,4 +25,4 @@ def test_assets_config():
     } <= symbols
     for a in ASSETS:
         assert a["timeframes"] == ["1h", "4h", "1d"]
-        assert a["source"] == "bitget_futures"
+        assert a["source"] == "bybit_futures"

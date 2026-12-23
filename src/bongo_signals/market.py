@@ -1,9 +1,9 @@
 """USDT-margined futures OHLCV via the Workers `fetch` API, with provider fallback.
 
-Binance blocks Cloudflare Workers egress (CloudFront HTTP 403 "Request blocked"),
-so Bitget (Cloudflare-hosted, covers all tracked symbols) is the primary source.
-Bybit, OKX and Binance remain as fallbacks; the first working provider is
-promoted for the rest of the isolate's life to avoid wasting subrequests.
+Binance and Bitget block Cloudflare Workers egress (HTTP 403), so Bybit is the
+primary source (reachable from the placed fetch region, covers all tracked
+symbols). OKX, Bitget and Binance remain as fallbacks; the first working provider
+is promoted and failing providers are cooled down to avoid wasting subrequests.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ OKX_INTERVALS = {"1h": "1H", "4h": "4H", "1d": "1D"}
 BITGET_DAILY_PAGE = 90
 OKX_MAX_LIMIT = 300
 
-PROVIDERS = ("bitget", "bybit", "okx", "binance")
+PROVIDERS = ("bybit", "okx", "bitget", "binance")
 _provider_order = list(PROVIDERS)
 # After a failure, skip a provider for a while so one bad tick cannot burn the
 # 50-subrequest free-tier limit retrying a blocked exchange for every timeframe.

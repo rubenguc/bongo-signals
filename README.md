@@ -22,7 +22,7 @@ numpy, or duplicate implementations.
 │   ├── indicators/          # zigzag.py, fibo.py, rsi.py (+ divergence)
 │   ├── compute.py           # per-timeframe snapshot builder
 │   ├── strategy.py          # 4H trigger + 1H/1D confluence scoring
-│   ├── market.py            # futures OHLCV via Workers fetch (Bitget + fallbacks)
+│   ├── market.py            # futures OHLCV via Workers fetch (Bybit + fallbacks)
 │   ├── storage.py           # D1 (SQLite) persistence, latest-only
 │   └── telegram.py          # Telegram alerts via Workers fetch
 ├── tests/                   # pytest for the core
@@ -63,7 +63,7 @@ curl http://127.0.0.1:8787/dev/telegram-test
 ```
 
 The tick fetches USDT-margined futures klines for every asset × timeframe
-(Bitget primary; Bybit/OKX/Binance fallbacks), computes
+(Bybit primary; OKX/Bitget/Binance fallbacks), computes
 ZigZag / Fibonacci / RSI and the snapshot, stores the latest snapshot in local
 D1, evaluates the strategy, dedupes signals per 4H candle, and (if secrets are
 set) sends new signals to Telegram.

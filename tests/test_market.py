@@ -57,31 +57,35 @@ def test_fallback_skips_failed_provider():
 
     async def fake_fetch(url):
         calls.append(url)
-        if "bitget" in url:
-            return FakeResponse("blocked", status=403)
         if "bybit" in url:
+            return FakeResponse("blocked", status=403)
+        if "okx" in url:
             return FakeResponse(
                 {
-                    "retCode": 0,
-                    "result": {"list": [_row(2000, 2), _row(1000, 1)]},
+                    "code": "0",
+                    "data": [
+                        [str(2000), "1", "2", "0.5", "2", "10"],
+                        [str(1000), "1", "2", "0.5", "1", "10"],
+                    ],
                 }
             )
         raise AssertionError(f"unexpected url {url}")
 
     bars = asyncio.run(fetch_klines_with(fake_fetch, "BTCUSDT", "1h", 2))
     assert [b["open_time"] for b in bars] == [1000, 2000]
-    assert sum("bitget" in u for u in calls) == 1
     assert sum("bybit" in u for u in calls) == 1
-    assert market._provider_order[0] == "bybit"
+    assert sum("okx" in u for u in calls) == 1
+    assert market._provider_order[0] == "okx"
 
     # Next call goes straight to the promoted provider.
     calls.clear()
     asyncio.run(fetch_klines_with(fake_fetch, "BTCUSDT", "1h", 2))
-    assert [u for u in calls if "bitget" in u] == []
-    assert len(calls) == 1 and "bybit" in calls[0]
+    assert [u for u in calls if "bybit" in u] == []
+    assert len(calls) == 1 and "okx" in calls[0]
 
 
 def test_bitget_daily_second_page_merge():
+    market._provider_order[:] = ["bitget"]
     urls = []
 
     async def fake_fetch(url):
