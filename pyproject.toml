@@ -4,12 +4,11 @@ version = "0.2.0"
 description = "Cloudflare Python Worker signal bot: ZigZag + Fibonacci + RSI strategy."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
-    "workers-py>=1.9",
-]
+dependencies = []
 
 [dependency-groups]
 dev = [
+    "workers-py>=1.9",
     "workers-runtime-sdk",
     "pytest>=8.2",
     "ruff>=0.5",

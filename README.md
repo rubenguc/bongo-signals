@@ -164,6 +164,15 @@ uv run pywrangler deploy
 The Cron Trigger (`*/40 * * * *`) is declared in `wrangler.toml`; the Worker
 also creates its tables on the first tick if they don't exist.
 
+Workers Builds (dashboard → Settings → Build):
+
+- Build command: `uv run pywrangler sync` (Workers Builds already runs `uv sync`).
+- Deploy command: `uv run pywrangler deploy`.
+- Do not add a `.python-version` file: the build image already has Python 3.14,
+  and overriding it triggers a ~3 minute Python install on every build.
+- `workers-py` stays in the `dev` dependency group so it (and its CLI deps) is
+  not vendored into the Worker bundle.
+
 ## Notes
 
 - The ZigZag/Fibonacci math is ported from

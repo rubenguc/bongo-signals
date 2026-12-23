@@ -11,24 +11,22 @@ resolution-markers = [
 name = "bongo-signals"
 version = "0.2.0"
 source = { editable = "." }
-dependencies = [
-    { name = "workers-py" },
-]
 
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "workers-py" },
     { name = "workers-runtime-sdk" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "workers-py", specifier = ">=1.9" }]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8.2" },
     { name = "ruff", specifier = ">=0.5" },
+    { name = "workers-py", specifier = ">=1.9" },
     { name = "workers-runtime-sdk" },
 ]
 
