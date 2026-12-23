@@ -1,6 +1,6 @@
 """Tests for pure-Python Wilder RSI and divergence detection."""
 
-from trading_bot.indicators.rsi import detect_divergence, rsi
+from bongo_signals.indicators.rsi import detect_divergence, rsi
 
 
 def test_rsi_monotonic_up_is_100():

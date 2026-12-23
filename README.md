@@ -1,13 +1,13 @@
-# trading-bot
+# bongo-signals
 
-A **Cloudflare Python Worker** trading bot built around a **ZigZag + Fibonacci +
+A **Cloudflare Python Worker** signal bot built around a **ZigZag + Fibonacci +
 RSI** strategy. It tracks crypto perpetuals (BTC, ETH, DOGE), equity index perps
 (QQQ = Nasdaq 100, SPY = S&P 500) and commodities (XAUT = gold, XAG = silver,
 CL = crude oil) across **1h / 4h / 1d** in **D1** (SQLite), evaluates a 4H
 trigger plus 1H/1D confluence scoring on a Cron Trigger every 40 minutes, and
 pushes new signals to Telegram.
 
-Single pure-Python core (`src/trading_bot/`) used by the Worker — no pandas,
+Single pure-Python core (`src/bongo_signals/`) used by the Worker — no pandas,
 numpy, or duplicate implementations.
 
 ## Layout
@@ -17,7 +17,7 @@ numpy, or duplicate implementations.
 ├── wrangler.toml            # Cloudflare Worker config: D1 binding + cron */40
 ├── worker.py                # Worker entrypoint: scheduled tick + fetch health
 ├── migrations/0001_init.sql # D1 schema (assets, analysis_snapshots, signals)
-├── src/trading_bot/         # the single core (pure Python)
+├── src/bongo_signals/         # the single core (pure Python)
 │   ├── config.py            # Settings + ASSETS (tracked assets live here)
 │   ├── indicators/          # zigzag.py, fibo.py, rsi.py (+ divergence)
 │   ├── compute.py           # per-timeframe snapshot builder
@@ -80,7 +80,7 @@ Local D1 lives in wrangler's miniflare state:
 
 ```bash
 # inspect the local database
-pnpm exec wrangler d1 execute trading-bot-db --local --json \
+pnpm exec wrangler d1 execute bongo-signals-db --local --json \
   --command "SELECT symbol, interval, round(price_position,3) pos, round(rsi,1) rsi FROM analysis_snapshots"
 
 # or directly
@@ -117,7 +117,7 @@ table, so it isn't re-sent on every tick.
 
 ## Configure assets and thresholds
 
-Edit [`src/trading_bot/config.py`](src/trading_bot/config.py):
+Edit [`src/bongo_signals/config.py`](src/bongo_signals/config.py):
 
 - `ASSETS` — the tracked symbols (symbol, name, kind, source, timeframes,
   price_precision). All current assets use Binance USDⓈ-M futures.
@@ -151,13 +151,13 @@ Confluences:
 pnpm exec wrangler login
 
 # create the D1 database and put its id in wrangler.toml (database_id)
-pnpm exec wrangler d1 create trading-bot-db
+pnpm exec wrangler d1 create bongo-signals-db
 
 # optional Telegram secrets
 pnpm exec wrangler secret put TELEGRAM_BOT_TOKEN
 pnpm exec wrangler secret put TELEGRAM_CHAT_ID
 
-pnpm exec wrangler d1 migrations apply trading-bot-db
+pnpm exec wrangler d1 migrations apply bongo-signals-db
 uv run pywrangler deploy
 ```
 

@@ -1,6 +1,6 @@
-# Cloudflare Python Worker — port of the trading-bot strategy.
+# Cloudflare Python Worker — bongo-signals (ZigZag + Fibonacci + RSI signal bot).
 
-name = "trading-bot"
+name = "bongo-signals"
 main = "worker.py"
 compatibility_date = "2026-12-21"
 compatibility_flags = ["python_workers"]
@@ -10,10 +10,10 @@ compatibility_flags = ["python_workers"]
 crons = ["*/40 * * * *"]
 
 # D1 database. For local dev a dummy UUID works; for deployment replace
-# `database_id` with the id from: `wrangler d1 create trading-bot-db`.
+# `database_id` with the id from: `wrangler d1 create bongo-signals-db`.
 [[d1_databases]]
 binding = "DB"
-database_name = "trading-bot-db"
+database_name = "bongo-signals-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 

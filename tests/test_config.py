@@ -1,6 +1,6 @@
 """Tests for the configuration/asset list."""
 
-from trading_bot.config import ASSETS, Settings
+from bongo_signals.config import ASSETS, Settings
 
 
 def test_settings_defaults():

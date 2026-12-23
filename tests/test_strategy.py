@@ -1,7 +1,7 @@
 """Tests for the strategy: 4H trigger + 1H/1D confluence scoring (dict snapshots)."""
 
-from trading_bot.config import Settings
-from trading_bot.strategy import evaluate_strategy, format_analysis, make_signal_id
+from bongo_signals.config import Settings
+from bongo_signals.strategy import evaluate_strategy, format_analysis, make_signal_id
 
 CANDLE = 1700000000000
 

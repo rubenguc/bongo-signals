@@ -6,12 +6,12 @@ from urllib.parse import parse_qs, urlparse
 
 from workers import Response, WorkerEntrypoint
 
-from src.trading_bot.binance import fetch_klines
-from src.trading_bot.compute import compute_snapshot
-from src.trading_bot.config import ASSETS, Settings
-from src.trading_bot.storage import D1Store
-from src.trading_bot.strategy import evaluate_strategy, fibo_ratios, format_analysis
-from src.trading_bot.telegram import format_signal, send_telegram
+from src.bongo_signals.binance import fetch_klines
+from src.bongo_signals.compute import compute_snapshot
+from src.bongo_signals.config import ASSETS, Settings
+from src.bongo_signals.storage import D1Store
+from src.bongo_signals.strategy import evaluate_strategy, fibo_ratios, format_analysis
+from src.bongo_signals.telegram import format_signal, send_telegram
 
 _DEV_HOSTS = ("localhost", "127.0.0.1", "::1")
 
@@ -21,7 +21,7 @@ class Default(WorkerEntrypoint):
         url = request.url
         if urlparse(url).path == "/dev/telegram-test":
             return await self._dev_telegram_test(url)
-        return Response("trading-bot worker ok\n")
+        return Response("bongo-signals worker ok\n")
 
     async def _dev_telegram_test(self, url: str):
         """Dev-only Telegram test (local `wrangler dev` hostnames only)."""

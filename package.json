@@ -1,7 +1,7 @@
 {
-  "name": "trading-bot",
+  "name": "bongo-signals",
   "private": true,
-  "description": "Cloudflare Python Worker for the trading-bot signal strategy",
+  "description": "Cloudflare Python Worker signal bot: ZigZag + Fibonacci + RSI strategy",
   "devDependencies": {
     "wrangler": "^4.176.0"
   }

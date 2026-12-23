@@ -2,7 +2,7 @@
 
 import pytest
 
-from trading_bot.indicators.zigzag import zigzag_pivots
+from bongo_signals.indicators.zigzag import zigzag_pivots
 
 
 def test_period_must_be_at_least_two():

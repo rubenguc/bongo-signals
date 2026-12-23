@@ -1,7 +1,7 @@
 """Tests for the pure-Python snapshot builder."""
 
-from trading_bot.compute import compute_snapshot
-from trading_bot.config import Settings
+from bongo_signals.compute import compute_snapshot
+from bongo_signals.config import Settings
 
 ASSET = {"symbol": "BTCUSDT", "timeframes": ["1h", "4h", "1d"]}
 

@@ -1,6 +1,6 @@
 """Tests for pure-Python Fibonacci ratios, levels and range bands."""
 
-from trading_bot.indicators.fibo import build_fibo_ratios, fibo_band, fibo_levels
+from bongo_signals.indicators.fibo import build_fibo_ratios, fibo_band, fibo_levels
 
 
 def test_default_ratio_list_matches_pine():

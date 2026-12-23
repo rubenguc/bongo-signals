@@ -1,6 +1,6 @@
 """Tests for the Telegram message formatter."""
 
-from trading_bot.telegram import format_signal
+from bongo_signals.telegram import format_signal
 
 
 def test_format_signal():
