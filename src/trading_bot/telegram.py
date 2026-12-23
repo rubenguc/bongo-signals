@@ -16,8 +16,8 @@ def format_signal(signal: dict) -> str:
     return "\n".join(lines)
 
 
-async def send_telegram(token: str, chat: str, text: str) -> None:
-    """Send a message to Telegram; logs and swallows errors (never breaks the tick)."""
+async def send_telegram(token: str, chat: str, text: str) -> str:
+    """Send a message to Telegram. Returns 'sent' or an error description."""
     from workers import fetch  # available only in the Workers runtime (lazy for local tests)
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -30,8 +30,11 @@ async def send_telegram(token: str, chat: str, text: str) -> None:
             body=body,
         )
         if resp.status != 200:
-            print(f"telegram {resp.status}: {await resp.text()}")
-        else:
-            print("telegram: sent")
+            detail = await resp.text()
+            print(f"telegram {resp.status}: {detail}")
+            return f"telegram {resp.status}: {detail}"
+        print("telegram: sent")
+        return "sent"
     except Exception as exc:  # noqa: BLE001
         print(f"telegram send failed: {exc}")
+        return f"telegram send failed: {exc}"

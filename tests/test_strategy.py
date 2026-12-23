@@ -1,12 +1,12 @@
 """Tests for the strategy: 4H trigger + 1H/1D confluence scoring (dict snapshots)."""
 
 from trading_bot.config import Settings
-from trading_bot.strategy import evaluate_strategy, make_signal_id
+from trading_bot.strategy import evaluate_strategy, format_analysis, make_signal_id
 
 CANDLE = 1700000000000
 
 
-def _snap(symbol, tf, start, end, pos, rsi):
+def _snap(symbol, tf, start, end, pos, rsi, price=100.0):
     return {
         "symbol": symbol,
         "interval": tf,
@@ -15,6 +15,7 @@ def _snap(symbol, tf, start, end, pos, rsi):
         "prev_phase_start_price": start,
         "prev_phase_end_price": end,
         "candle_time": CANDLE,
+        "current_price": price,
     }
 
 
@@ -152,3 +153,43 @@ def test_signal_id_set_when_triggered():
     }
     sig = evaluate_strategy(snaps, Settings())
     assert sig["id"] == make_signal_id("BTCUSDT", "4h", CANDLE, "SHORT")
+
+
+def test_format_analysis_line():
+    # snapshots are built in asset timeframe order (1h, 4h, 1d)
+    snaps = {
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=72.0),
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=70.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    settings = Settings()
+    sig = evaluate_strategy(snaps, settings)
+    line = format_analysis(snaps, sig, settings)
+    assert line == (
+        "BTCUSDT @ 100.00: 1h fibo [0.382,0.5] rsi 72.0 | "
+        "4h prev=SHORT fibo [0.5,0.618] rsi 70.0 | "
+        "1d fibo [0.382,0.5] rsi 50.0 -> SIGNAL SHORT score=2"
+    )
+
+
+def test_format_analysis_respects_price_precision():
+    snaps = {
+        "1h": _snap("DOGEUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0, price=0.123456),
+    }
+    settings = Settings()
+    sig = evaluate_strategy(snaps, settings)
+    line = format_analysis(snaps, sig, settings, price_precision=5)
+    assert line.startswith("DOGEUSDT @ 0.12346: ")
+
+
+def test_format_analysis_no_signal():
+    snaps = {
+        "4h": _snap("BTCUSDT", "4h", start=100.0, end=80.0, pos=0.6, rsi=50.0),
+        "1h": _snap("BTCUSDT", "1h", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+        "1d": _snap("BTCUSDT", "1d", start=100.0, end=80.0, pos=0.4, rsi=50.0),
+    }
+    settings = Settings()
+    sig = evaluate_strategy(snaps, settings)
+    line = format_analysis(snaps, sig, settings)
+    assert line.endswith("-> no signal")
+    assert "4h prev=SHORT fibo [0.5,0.618] rsi 50.0" in line

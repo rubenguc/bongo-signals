@@ -2,3 +2,7 @@
 # Optional — signals are only sent to Telegram when both are set.
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
+
+# Dev-only: print a per-asset analysis line (fibo band + RSI per timeframe) on each tick.
+# Do NOT set this as a production secret/var.
+DEV_LOGS=1

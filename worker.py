@@ -2,19 +2,53 @@
 
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlparse
+
 from workers import Response, WorkerEntrypoint
 
 from src.trading_bot.binance import fetch_klines
 from src.trading_bot.compute import compute_snapshot
 from src.trading_bot.config import ASSETS, Settings
 from src.trading_bot.storage import D1Store
-from src.trading_bot.strategy import evaluate_strategy
+from src.trading_bot.strategy import evaluate_strategy, fibo_ratios, format_analysis
 from src.trading_bot.telegram import format_signal, send_telegram
+
+_DEV_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
+        url = request.url
+        if urlparse(url).path == "/dev/telegram-test":
+            return await self._dev_telegram_test(url)
         return Response("trading-bot worker ok\n")
+
+    async def _dev_telegram_test(self, url: str):
+        """Dev-only Telegram test (local `wrangler dev` hostnames only)."""
+        parsed = urlparse(url)
+        if parsed.hostname not in _DEV_HOSTS:
+            return Response("not found\n", status=404)
+
+        token = getattr(self.env, "TELEGRAM_BOT_TOKEN", "") or ""
+        chat = getattr(self.env, "TELEGRAM_CHAT_ID", "") or ""
+        if not token or not chat:
+            return Response(
+                "telegram not configured (set TELEGRAM_BOT_TOKEN / "
+                "TELEGRAM_CHAT_ID in .dev.vars)\n",
+                status=400,
+            )
+
+        text = (parse_qs(parsed.query).get("text") or [None])[0] or format_signal(
+            {
+                "symbol": "DEV-TEST",
+                "direction": "LONG",
+                "score": 1,
+                "confluences": ["dev connectivity test"],
+            }
+        )
+        result = await send_telegram(token, chat, text)
+        ok = result == "sent"
+        return Response(f"{result}\n", status=200 if ok else 502)
 
     async def scheduled(self, controller, env, ctx):
         settings = Settings()
@@ -25,6 +59,8 @@ class Default(WorkerEntrypoint):
 
         token = getattr(self.env, "TELEGRAM_BOT_TOKEN", "") or ""
         chat = getattr(self.env, "TELEGRAM_CHAT_ID", "") or ""
+        dev_logs = str(getattr(self.env, "DEV_LOGS", "") or "").lower() in ("1", "true", "yes")
+        ratios = fibo_ratios(settings)
         new_signals = 0
 
         for asset in ASSETS:
@@ -40,6 +76,16 @@ class Default(WorkerEntrypoint):
                 snapshots[tf] = snap
 
             signal = evaluate_strategy(snapshots, settings)
+            if dev_logs:
+                print(
+                    format_analysis(
+                        snapshots,
+                        signal,
+                        settings,
+                        ratios,
+                        price_precision=asset.get("price_precision", 2),
+                    )
+                )
             if signal["triggered"] and signal["id"]:
                 if await store.record_signal(signal["id"], signal, settings.confluence_timeframe):
                     new_signals += 1

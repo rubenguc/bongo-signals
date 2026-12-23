@@ -56,12 +56,24 @@ curl http://127.0.0.1:8787/
 
 # trigger one scheduled tick (cron simulation)
 curl "http://127.0.0.1:8787/cdn-cgi/local/scheduled?cron=*/40+*+*+*+*"
+
+# dev-only: send a Telegram test message (404 on non-local hostnames)
+curl http://127.0.0.1:8787/dev/telegram-test
 ```
 
 The tick fetches Binance USDⓈ-M klines for every asset × timeframe, computes
 ZigZag / Fibonacci / RSI and the snapshot, stores the latest snapshot in local
 D1, evaluates the strategy, dedupes signals per 4H candle, and (if secrets are
 set) sends new signals to Telegram.
+
+With `DEV_LOGS=1` in `.dev.vars` (dev only — don't set it in production), each
+tick also prints a per-asset analysis line showing where every asset sits in
+the fibo ladder:
+
+```
+BTCUSDT @ 47545.00: 1h fibo [1,1.25] rsi 63.3 | 4h prev=SHORT fibo [0.5,0.618] rsi 60.7 | 1d fibo [3,3.25] rsi 42.4 -> no signal
+QQQUSDT @ 671.53: 1h fibo [1.25,1.5] rsi 48.2 | 4h prev=LONG fibo [0,0.382] rsi 49.0 | 1d fibo [0.382,0.5] rsi 55.3 -> no signal
+```
 
 Local D1 lives in wrangler's miniflare state:
 

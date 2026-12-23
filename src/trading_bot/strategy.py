@@ -60,10 +60,10 @@ def evaluate_strategy(snapshots: dict[str, dict], settings) -> dict:
         or direction is None
         or not _trigger(direction, pos4h, rsi4h, extension, settings)
     ):
-        base["fibo_4h"] = fibo_band(pos4h, _fibo_ratios(settings)) if pos4h is not None else None
+        base["fibo_4h"] = fibo_band(pos4h, fibo_ratios(settings)) if pos4h is not None else None
         return base
 
-    ratios = _fibo_ratios(settings)
+    ratios = fibo_ratios(settings)
     confluences = _collect_confluences(snapshots, settings, ratios)
     score = len(confluences)
     sig_id = None
@@ -135,7 +135,7 @@ def _collect_confluences(snapshots, settings, ratios) -> list[str]:
     return out
 
 
-def _fibo_ratios(settings) -> list[float]:
+def fibo_ratios(settings) -> list[float]:
     return build_fibo_ratios(
         enable_382=settings.enable_382,
         enable_500=settings.enable_500,
@@ -147,6 +147,36 @@ def _fibo_ratios(settings) -> list[float]:
         enable_ext_50=settings.enable_ext_50,
         enable_ext_618=settings.enable_ext_618,
     )
+
+
+def format_analysis(
+    snapshots: dict[str, dict],
+    signal: dict,
+    settings,
+    ratios: list[float] | None = None,
+    price_precision: int = 2,
+) -> str:
+    """Dev-only per-asset analysis line: price, fibo band + RSI per timeframe, verdict."""
+    if ratios is None:
+        ratios = fibo_ratios(settings)
+    first = next(iter(snapshots.values()), None)
+    price = first.get("current_price") if first else None
+    price_txt = f"{price:.{price_precision}f}" if price is not None else "?"
+    parts = []
+    for tf, snap in snapshots.items():
+        pos = snap.get("price_position")
+        band = fibo_band(pos, ratios) if pos is not None else "?"
+        r = snap.get("rsi")
+        rsi_txt = f"{r:.1f}" if r is not None else "?"
+        extra = ""
+        if tf == settings.confluence_timeframe:
+            extra = f" prev={_direction(snap) or '?'}"
+        parts.append(f"{tf}{extra} fibo {band} rsi {rsi_txt}")
+    if signal["triggered"]:
+        verdict = f"SIGNAL {signal['direction']} score={signal['score']}"
+    else:
+        verdict = "no signal"
+    return f"{signal['symbol']} @ {price_txt}: " + " | ".join(parts) + f" -> {verdict}"
 
 
 def _first_symbol(snapshots: dict[str, dict]) -> str:
